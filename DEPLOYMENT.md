@@ -1,6 +1,6 @@
 # Northline 2.0 — Easy Access & Cloud Deployment Guide
 
-Northline 2.0 remains **strictly paper-only** (`paper_only = True`), **BNB-only** (`assets = ("BNB",)`), and locked to **`predict.fun`**. Live mode streams **read-only** Predict.fun market listings and order-book snapshots while simulating every fill and fee on paper.
+The current Northline 2.0 application is **paper-only** (`paper_only = True`), **BNB-only** (`assets = ("BNB",)`), and locked to **`predict.fun`**. The project policy permits a future guarded-live implementation, but no live order creation, cancellation, signing, or fund movement exists today. Live mode reads Predict.fun listings and order books only; Dry Run simulates fills and fees on paper. Do not treat API-key entry as trading authorization. See [RISK_CONTROLS.md](RISK_CONTROLS.md) for the guardrails required before any future live execution is considered.
 
 ---
 

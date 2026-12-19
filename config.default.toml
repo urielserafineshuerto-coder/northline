@@ -53,7 +53,7 @@ leg_failure_probability = "0.01"
 
 [thresholds]
 min_guaranteed_profit_usd = "0.05"
-min_net_edge_bps = 15
+min_net_edge_bps = 100
 prefilter_min_edge_bps = 5
 min_settlement_confidence = "1.0"
 
