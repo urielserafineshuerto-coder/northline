@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 from decimal import Decimal
 import time
 from typing import Any
 
 from northline.adapters.predict_fun import VenueAdapter
-from northline.canonical import CanonicalMarket
+from northline.canonical import CanonicalMarket, from_market_payload
 from northline.discovery import discover_markets
 from northline.engine import Engine
 from northline.orderbook import OrderBook, parse_orderbook
@@ -29,8 +30,9 @@ class SearchResult:
     universe_truncated: bool = False
     discovery_elapsed_ms: float = 0.0
     orderbooks_elapsed_ms: float = 0.0
+    structured_underlying_counts: dict[str, int] | None = None
 
-    def diagnostics(self) -> dict[str, int | float | bool]:
+    def diagnostics(self) -> dict[str, Any]:
         return {
             "markets_listed": self.listed_count,
             "eligible_bnb_markets": self.eligible_count,
@@ -38,6 +40,7 @@ class SearchResult:
             "scan_offset": self.scan_offset,
             "next_scan_offset": self.next_scan_offset,
             "universe_truncated": self.universe_truncated,
+            "structured_underlying_counts": dict(self.structured_underlying_counts or {}),
             "discovery_elapsed_ms": round(self.discovery_elapsed_ms, 2),
             "orderbooks_elapsed_ms": round(self.orderbooks_elapsed_ms, 2),
         }
@@ -67,12 +70,17 @@ def search_opportunities(
     else:
         listed = adapter.list_markets(limit=market_limit)
         truncated = False
+    structured_counts = Counter(
+        market.underlying or "unclassified"
+        for market in (from_market_payload(payload) for payload in listed)
+    )
     eligible = discover_markets(adapter, min_liquidity_usd=Decimal("0"), limit=market_limit, payloads=listed)
     discovery_elapsed_ms = (time.perf_counter() - discovery_started) * 1000
     if not eligible:
         return SearchResult(
             (), {}, (), (), len(listed), 0, 0, 0, 0, truncated,
             discovery_elapsed_ms=discovery_elapsed_ms,
+            structured_underlying_counts=dict(sorted(structured_counts.items())),
         )
 
     start = scan_offset % len(eligible)
@@ -149,4 +157,5 @@ def search_opportunities(
         universe_truncated=truncated,
         discovery_elapsed_ms=discovery_elapsed_ms,
         orderbooks_elapsed_ms=orderbooks_elapsed_ms,
+        structured_underlying_counts=dict(sorted(structured_counts.items())),
     )

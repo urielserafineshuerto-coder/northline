@@ -89,6 +89,23 @@ def test_discovery_recognizes_documented_structured_predict_crypto_symbol():
     assert discovered[0].underlying == "BNB"
 
 
+def test_discovery_supports_snake_case_structured_feed_symbol():
+    from northline.discovery import discover_markets
+
+    api_market = {
+        "id": 78,
+        "status": "REGISTERED",
+        "trading_status": "OPEN",
+        "variant_data": {
+            "type": "CRYPTO_UP_DOWN",
+            "price_feed_symbol": "BINANCE:BNBUSDT",
+        },
+    }
+    discovered = discover_markets(payloads=[api_market])
+    assert len(discovered) == 1
+    assert discovered[0].underlying == "BNB"
+
+
 def test_discovery_keeps_predict_statuses_that_still_accept_orders():
     from northline.discovery import discover_markets
 
@@ -108,6 +125,20 @@ def test_discovery_rejects_non_bnb_crypto_and_non_open_trading_status():
          "variantData": {"priceFeedSymbol": "BNB/USD"}},
     ]
     assert discover_markets(payloads=payloads) == []
+
+
+def test_search_reports_structured_assets_when_no_bnb_markets_match():
+    adapter = FakeAdapter([
+        {"id": 1, "status": "OPEN", "variant_data": {"price_feed_symbol": "BTC/USD"}},
+        {"id": 2, "status": "OPEN", "title": "BNB market title is not structured metadata"},
+    ])
+    result = search_opportunities(adapter)
+    diagnostics = result.diagnostics()
+    assert result.listed_count == 2
+    assert result.eligible_count == 0
+    assert result.scanned_count == 0
+    assert diagnostics["structured_underlying_counts"] == {"BTC": 1, "unclassified": 1}
+    assert adapter.book_calls == []
 
 
 def test_market_scan_rotates_bounded_slice():

@@ -52,18 +52,39 @@ def _dec_or_none(value: Any) -> Decimal | None:
         return None
 
 
+def _normalize_asset_symbol(value: Any) -> str:
+    """Normalize an explicit asset or price-feed pair, never free text."""
+    if not isinstance(value, str) or not value.strip():
+        return ""
+    symbol = value.strip().upper().rsplit(":", 1)[-1]
+    # A separator makes the base unambiguous (e.g. BNB/USD).
+    for separator in ("/", "-", "_"):
+        if separator in symbol:
+            return "".join(char for char in symbol.split(separator, 1)[0] if char.isalnum())
+    compact = "".join(char for char in symbol if char.isalnum())
+    if compact in {"BNB", "BTC", "ETH"}:
+        return compact
+    # Compact BASEQUOTE feeds have an ambiguous USD/BUSD suffix, so only
+    # map explicitly supported base tickers rather than guessing a split.
+    for base in ("BNB", "BTC", "ETH"):
+        if compact.startswith(base) and compact[len(base):] in {"USD", "USDT", "USDC", "BUSD"}:
+            return base
+    return compact
+
+
 def _structured_underlying(data: dict[str, Any]) -> str:
-    """Extract only explicit canonical asset fields or documented crypto symbols.
+    """Extract only explicit canonical asset fields or structured feed symbols.
 
-    Predict's CRYPTO_UP_DOWN markets publish ``variantData.priceFeedSymbol``;
-    titles and free-form descriptions are deliberately never used.
+    Predict's crypto markets publish a structured price-feed symbol. Accept
+    documented camelCase fields and equivalent snake_case serialization, but
+    never use titles or free-form descriptions to identify the asset.
     """
-    direct = data.get("underlying", data.get("symbol", ""))
-    if isinstance(direct, str) and direct.strip():
-        return direct.strip().upper()
+    direct = _normalize_asset_symbol(data.get("underlying", data.get("symbol", "")))
+    if direct:
+        return direct
 
-    candidates: list[Any] = []
-    for key in ("variantData", "variantDetails"):
+    candidates: list[dict[str, Any]] = []
+    for key in ("variantData", "variantDetails", "variant_data", "variant_details"):
         nested = data.get(key)
         if isinstance(nested, dict):
             candidates.append(nested)
@@ -71,13 +92,17 @@ def _structured_underlying(data: dict[str, Any]) -> str:
             if isinstance(crypto, dict):
                 candidates.append(crypto)
     for candidate in candidates:
-        symbol = candidate.get("priceFeedSymbol", candidate.get("symbol", ""))
-        if not isinstance(symbol, str) or not symbol.strip():
-            continue
-        normalized = symbol.strip().upper().rsplit(":", 1)[-1]
-        compact = normalized.replace("/", "").replace("-", "").replace("_", "")
-        if normalized == "BNB" or compact in {"BNBUSD", "BNBUSDT"}:
-            return "BNB"
+        symbol = next(
+            (
+                candidate.get(key)
+                for key in ("priceFeedSymbol", "price_feed_symbol", "symbol")
+                if isinstance(candidate.get(key), str) and candidate.get(key).strip()
+            ),
+            "",
+        )
+        normalized = _normalize_asset_symbol(symbol)
+        if normalized:
+            return normalized
     return ""
 
 
