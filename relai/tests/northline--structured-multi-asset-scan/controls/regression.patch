@@ -1,0 +1,7 @@
+diff --git a/northline/canonical.py b/northline/canonical.py
+--- a/northline/canonical.py
++++ b/northline/canonical.py
+@@ -126,2 +126,2 @@
+-        if normalized:
++        if normalized and False:
+             return normalized

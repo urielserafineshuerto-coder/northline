@@ -1,0 +1,16 @@
+image = "python:3.11-slim-bookworm"
+workspace = "/app"
+user = "root"
+install = "pip install -e '.[dev,dashboard]'"
+test_globs = ["tests/**"]
+replay = "python -m pytest -q {tests}"
+replay_timeout_sec = 900
+install_files = ["pyproject.toml", "requirements.txt"]
+
+[env]
+PYTHONDONTWRITEBYTECODE = "1"
+
+[commands]
+test = { command = "python -m pytest -q", timeout_sec = 900 }
+simulation = { command = "python -m northline run-sim --in-memory", timeout_sec = 120 }
+compile = { command = "python -m compileall -q northline", timeout_sec = 120 }

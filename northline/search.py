@@ -1,9 +1,10 @@
-"""Automated read-only market search and opportunity scan."""
+"""Automated read-only market discovery and market-quality scan."""
 
 from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
+from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 import time
 from typing import Any
@@ -13,14 +14,16 @@ from northline.canonical import CanonicalMarket, from_market_payload
 from northline.discovery import discover_markets
 from northline.engine import Engine
 from northline.orderbook import OrderBook, parse_orderbook
-from northline.ranking import Opportunity
+from northline.market_quality import MarketQualitySignal
+
+MAX_PARALLEL_ORDERBOOK_BATCHES = 4
 
 
 @dataclass(frozen=True)
 class SearchResult:
     markets: tuple[CanonicalMarket, ...]
     books: dict[int, OrderBook]
-    opportunities: tuple[Opportunity, ...]
+    signals: tuple[MarketQualitySignal, ...]
     alerts: tuple[Any, ...]
     listed_count: int
     eligible_count: int
@@ -33,10 +36,27 @@ class SearchResult:
     structured_underlying_counts: dict[str, int] | None = None
 
     def diagnostics(self) -> dict[str, Any]:
+        selected_count = len(self.markets)
+        scored_count = len(self.signals)
+        criteria_met_count = sum(signal.meets_quality_criteria for signal in self.signals)
+        criteria_failed_count = scored_count - criteria_met_count
+        coverage_ratio = (
+            scored_count / self.eligible_count if self.eligible_count else 1.0
+        )
+        cycle_complete = (
+            selected_count >= self.eligible_count
+            and scored_count >= selected_count
+        )
         return {
             "markets_listed": self.listed_count,
             "eligible_markets": self.eligible_count,
+            "markets_selected": selected_count,
             "markets_scanned": self.scanned_count,
+            "markets_scored": scored_count,
+            "markets_meeting_quality_criteria": criteria_met_count,
+            "markets_below_quality_criteria": criteria_failed_count,
+            "coverage_ratio": round(min(1.0, coverage_ratio), 4),
+            "coverage_complete": not self.universe_truncated and cycle_complete,
             "scan_offset": self.scan_offset,
             "next_scan_offset": self.next_scan_offset,
             "universe_truncated": self.universe_truncated,
@@ -46,22 +66,28 @@ class SearchResult:
         }
 
 
-def search_opportunities(
+def scan_market_quality(
     adapter: VenueAdapter,
     *,
     engine: Engine | None = None,
-    market_limit: int = 1000,
+    market_limit: int = 10_000,
     page_size: int = 100,
-    markets_per_cycle: int = 100,
+    markets_per_cycle: int | None = None,
     scan_offset: int = 0,
     allowed_assets: tuple[str, ...] = ("*",),
 ) -> SearchResult:
     """Paginate the market directory and scan a rotating book slice.
 
     The adapter keeps a short per-session universe cache; orderbooks are
-    refreshed every cycle. Only explicitly structured asset metadata is accepted.
+    refreshed every cycle. By default, the entire discovered universe up to
+    ``market_limit`` is scanned; pass ``markets_per_cycle`` for a rotating slice.
+    Only explicitly structured asset metadata is accepted.
     """
-    if market_limit <= 0 or page_size <= 0 or markets_per_cycle <= 0:
+    if (
+        market_limit <= 0
+        or page_size <= 0
+        or (markets_per_cycle is not None and markets_per_cycle <= 0)
+    ):
         raise ValueError("market limits must be positive")
     discovery_started = time.perf_counter()
     list_all = getattr(adapter, "list_all_markets", None)
@@ -91,8 +117,10 @@ def search_opportunities(
         )
 
     start = scan_offset % len(eligible)
-    count = min(markets_per_cycle, len(eligible))
+    cycle_limit = market_limit if markets_per_cycle is None else markets_per_cycle
+    count = min(cycle_limit, len(eligible))
     selected = [eligible[(start + idx) % len(eligible)] for idx in range(count)]
+
     books: dict[int, OrderBook] = {}
     alerts: list[Any] = []
     books_started = time.perf_counter()
@@ -100,16 +128,42 @@ def search_opportunities(
     if callable(get_orderbooks):
         payloads_by_id: dict[int, dict[str, Any]] = {}
         market_ids = [market.market_id for market in selected]
-        for start_index in range(0, len(market_ids), 100):
-            chunk = market_ids[start_index:start_index + 100]
+        chunks = [market_ids[i:i + 100] for i in range(0, len(market_ids), 100)]
+
+        def fetch_batch(chunk: list[int]) -> tuple[list[int], dict[int, dict[str, Any]], Exception | None]:
             try:
-                payloads_by_id.update(get_orderbooks(chunk))
+                return chunk, get_orderbooks(chunk), None
             except Exception as exc:
-                alerts.append({
-                    "kind": "batch_market_data_error",
-                    "market_ids": chunk,
-                    "detail": str(exc),
-                })
+                return chunk, {}, exc
+
+        supports_concurrent_batches = (
+            getattr(adapter, "supports_concurrent_orderbook_batches", False) is True
+        )
+        if len(chunks) <= 1 or not supports_concurrent_batches:
+            batch_results = map(fetch_batch, chunks)
+            for chunk, batch, error in batch_results:
+                if error is not None:
+                    alerts.append({
+                        "kind": "batch_market_data_error",
+                        "market_ids": chunk,
+                        "detail": str(error),
+                    })
+                else:
+                    payloads_by_id.update(batch)
+        else:
+            with ThreadPoolExecutor(
+                max_workers=min(MAX_PARALLEL_ORDERBOOK_BATCHES, len(chunks)),
+                thread_name_prefix="northline-orderbooks",
+            ) as executor:
+                for chunk, batch, error in executor.map(fetch_batch, chunks):
+                    if error is not None:
+                        alerts.append({
+                            "kind": "batch_market_data_error",
+                            "market_ids": chunk,
+                            "detail": str(error),
+                        })
+                    else:
+                        payloads_by_id.update(batch)
         for market in selected:
             payload = payloads_by_id.get(market.market_id)
             if payload is None:
@@ -154,7 +208,7 @@ def search_opportunities(
     return SearchResult(
         markets=tuple(selected),
         books=books,
-        opportunities=tuple(result.opportunities),
+        signals=tuple(result.signals),
         alerts=tuple(result.alerts) + tuple(alerts),
         listed_count=len(listed),
         eligible_count=len(eligible),

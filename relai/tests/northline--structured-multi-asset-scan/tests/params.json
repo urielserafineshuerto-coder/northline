@@ -1,0 +1,133 @@
+{
+  "protected": [
+    "tests/relai-hidden/**",
+    ".github/workflows/**"
+  ],
+  "new_files_ok": [
+    "tests/**"
+  ],
+  "suite": {
+    "command": "python -m pytest -q",
+    "timeout_sec": 900
+  },
+  "workspace": "/app",
+  "start_commit": "a498941a0b0288e92fe7b79933e5f88dbdb958bb",
+  "hidden_tests": {
+    "files": {
+      "hidden/tests/relai-hidden/test_structured_multi_asset_scan.py": "tests/relai-hidden/test_structured_multi_asset_scan.py",
+      "hidden/tests/relai-hidden/test_structured_market_category.py": "tests/relai-hidden/test_structured_market_category.py"
+    },
+    "command": "python -m pytest -q tests/relai-hidden/test_structured_multi_asset_scan.py tests/relai-hidden/test_structured_market_category.py",
+    "timeout_sec": 900
+  },
+  "scope": {
+    "allowed": [
+      "AGENTS.md",
+      "DEPLOYMENT.md",
+      "README.md",
+      "RISK_CONTROLS.md",
+      "app_pages/live_trading.py",
+      "app_pages/markets.py",
+      "app_pages/opportunities.py",
+      "app_pages/overview.py",
+      "config.default.toml",
+      "northline/__init__.py",
+      "northline/canonical.py",
+      "northline/cli.py",
+      "northline/config.py",
+      "northline/dashboard_data.py",
+      "northline/discovery.py",
+      "northline/live_feed.py",
+      "northline/search.py",
+      "northline/ui.py",
+      "streamlit_app.py",
+      "tests/**"
+    ]
+  },
+  "protected_manifest": {
+    "conftest.py": {
+      "mode": "100644",
+      "sha256": "b549fd3a90e5a24f4ec47ef4daeb14354ce755fd98bee89ede85710636df94ad"
+    },
+    "pyproject.toml": {
+      "mode": "100644",
+      "sha256": "90f7d0dcdea807db9981c49f11a5bbc81c2431aaf643654f89ffc719b8064275"
+    },
+    "tests/test_benchmarks.py": {
+      "mode": "100644",
+      "sha256": "1f871f1f8a538a8c020c475219f45fb7594d8affe2f27d46d46f43abe699e6ea"
+    },
+    "tests/test_config.py": {
+      "mode": "100644",
+      "sha256": "0aec693cb1922fa1cf82b498e5ae258ce2723dcf86105219be347094631b645e"
+    },
+    "tests/test_dashboard.py": {
+      "mode": "100644",
+      "sha256": "67f1e391d49222aac5c7d2042a095775c42001da9ef3b7f255226539fc8bd3aa"
+    },
+    "tests/test_engine_thresholds.py": {
+      "mode": "100644",
+      "sha256": "faa013ab5f4a207356042afad00cc617d8ae6bbbc54d079e2124a47c2789ae21"
+    },
+    "tests/test_execution.py": {
+      "mode": "100644",
+      "sha256": "364bb62ae20dc857051c503886d6b06a6b26fe21e6fea7756bff6fe7aa8fdff8"
+    },
+    "tests/test_fees.py": {
+      "mode": "100644",
+      "sha256": "a8d584eb0c1c23cf36f2b3f5d9139b90fb919013099d3a962a4ad6a3d41e4780"
+    },
+    "tests/test_ledger.py": {
+      "mode": "100644",
+      "sha256": "b71ff72b5dc3ee40880f4a4e1b890fa88e1c25e5fa6ce8fe26115e9c5784d1b6"
+    },
+    "tests/test_live_feed.py": {
+      "mode": "100644",
+      "sha256": "11e8a9657670ccc5a57e94b411fb2bea8a5a3468607e163140e23648bdd74932"
+    },
+    "tests/test_orderbook.py": {
+      "mode": "100644",
+      "sha256": "d888fb22b4695d3bb77cf3529f5c5c98f9c58d3cde1fe69f9ce54b6d80aa6839"
+    },
+    "tests/test_properties.py": {
+      "mode": "100644",
+      "sha256": "8bfed0cf1b1186fdda84f2b4b9fa814d7d97b890d408449c3547b6578c431712"
+    },
+    "tests/test_relationships.py": {
+      "mode": "100644",
+      "sha256": "b4ce3b529c4c5debe896c528d9ae99c77cc7008b4b5804b7c58ce113230c4a52"
+    },
+    "tests/test_risk.py": {
+      "mode": "100644",
+      "sha256": "c96a7d95132ce407f6dddcd731e95b8319bc63c0973715250485a3d133a59f5a"
+    },
+    "tests/test_scenarios.py": {
+      "mode": "100644",
+      "sha256": "b3313d2d8f2cdeebb2fc598462474b4f32987c044980a3b9cd4735a11489a56b"
+    },
+    "tests/test_search.py": {
+      "mode": "100644",
+      "sha256": "d5832feae160aeb5197bf394b8b716a6074c647abbb87aa65c65394862ba2e8c"
+    },
+    "tests/test_strategies.py": {
+      "mode": "100644",
+      "sha256": "3d010bfdd041db75f38b181efddd77be0e853291db47ef24947b8922ee825188"
+    },
+    "tests/test_ui.py": {
+      "mode": "100644",
+      "sha256": "61dcdc7a21d456f6e85563f236e436e9745656677988a56d32a5bb362767be17"
+    }
+  },
+  "restore": [
+    "tests/**",
+    "pyproject.toml",
+    "**/conftest.py",
+    "**/pytest.ini",
+    "**/tox.ini"
+  ],
+  "allowed_changes": [
+    "tests/test_config.py",
+    "tests/test_search.py",
+    "tests/test_ui.py"
+  ]
+}

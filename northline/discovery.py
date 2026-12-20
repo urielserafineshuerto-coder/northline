@@ -47,7 +47,11 @@ def discover_markets(
     for payload in payloads:
         market = from_market_payload(payload)
         underlying = market.underlying.strip().upper()
-        if market.market_id <= 0 or not underlying:
+        if (
+            market.market_id <= 0
+            or not underlying
+            or not 0 <= market.decimal_precision <= 18
+        ):
             continue
         if scope != ("*",) and underlying not in scope:
             continue

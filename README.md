@@ -1,54 +1,59 @@
-# Northline 2.0 — Depth-Aware Predict.fun Scanner
+# Northline Market Hunter
 
-Predict.fun · **Structured multi-asset markets** · Read-only live market data · Paper execution only · Correctness first.
+Northline is a **read-only Predict.fun market-quality scanner**. It discovers open structured-asset markets and ranks current books by spread, visible two-sided depth, and freshness. It is not an arbitrage bot, outcome predictor, fair-value model, trading recommendation, or execution system.
 
-The owner-authorized project policy permits *future* guarded live execution, but the current application remains paper-only: it has no signing, order creation/cancellation, or fund-movement implementation. The policy permission is not evidence of live-trading readiness.
+## What the hunter reports
 
-## Hard Architectural Guarantees
+Each market gets a transparent 0–100 quality score:
 
-- **Locked Safety Scope** (`northline/config.py`): `Settings.allowed_venue == "predict.fun"` and `paper_only == True` remain enforced. `Settings.assets == ("*",)` scans only markets with explicit structured asset metadata; a configured symbol tuple narrows that set. Titles are never used to infer assets.
-- **No Live Execution Path**: `VenueAdapter` and `PredictFunReadOnlyAdapter` contain zero signing, wallet, order-submission, cancellation, or fund-movement code. Live mode means read-only market data; Dry Run means paper simulation against live books.
-- **Risk Fail-Closed Behavior** (`northline/risk.py`): finite Decimal limits, bankroll/opportunity/market/concurrent/unhedged checks, a latched kill switch, and synchronized paper risk-state updates. These checks are not a live-order reservation mechanism.
-- **Shared YES-Indexed Order Book** (`northline/orderbook.py`): Stores indexSet 1 (`YES`) only and derives `NO` by exact `Decimal` complement (`NO_ask = 1 - YES_bid`, `NO_bid = 1 - YES_ask`), enforcing `YES + NO == 1`, rejecting crossed/stale/precision-violating books, treating WS updates as full snapshots, and excluding `settlementsPending` depth.
-- **Exact Fee Engine** (`northline/fees.py`): Maker = 0; taker `fee = (effective_bps / 10000) * min(price, 1 - price) * shares`. BUY fees deduct **shares** (conservative ceiling rounding); SELL fees deduct **collateral**. Only verified referral discounts apply.
-- **Worst-Case Scenario Proof** (`northline/scenarios.py`): Exact `Decimal` payout across every valid settlement scenario with **zero double-counting** of share-deducted BUY fees. Verified arbitrage strictly requires `guaranteed_profit > 0` and deterministic `settlement_confidence == 1.0`.
-- **Title-Free Canonical Relationship Prover** (`northline/relationships.py`): Compares structured oracle, feed ID, aggregation, tie-break, void policy, observation window, and thresholds only. Free-text titles are ignored. AI proposals are quarantined and never approve arbitrage.
-- **Two-Phase Strategies A–E** (`northline/strategies/`): Logical Implication, Exhaustive Rebalancing (Long + Short bundles), Related-Market UP/DOWN Complement, Cross-Expiration Monotonic Touch, and Same-Market Integrity Monitoring.
-- **Tamper-Evident Audit Ledger** (`northline/ledger.py`): Append-only SHA-256 hash-chained SQLite ledger (`init`, `verify`, `reset`).
+- **Spread (40%)** — tighter YES bid/ask spread scores higher.
+- **Two-sided visible depth (35%)** — the thinner of the bid/ask notional in the top three levels, capped at the configured depth target, scores higher.
+- **Freshness (25%)** — a newer venue book timestamp scores higher; missing, stale, malformed, or crossed books are excluded and produce alerts.
 
-## Quick Start (Windows PowerShell / Linux / macOS)
+With the default configuration, the score is the sum of `40 × max(0, 1 − min(spread / 0.10, 1))`, `35 × min(1, thinner_top_three_level_notional / $100)`, and `25 × max(0, 1 − min(book_age / 2500 ms, 1))`. Displayed spread bps are `(best_ask − best_bid) × 10,000`. All three score inputs are configurable in `config.default.toml`. The tiers are `high_quality` (75+), `watch` (50–74.99), and `low_quality` (<50). These tiers describe quote conditions only.
 
-```powershell
-# Inside extracted northline-2.0 directory
+The search also reports an independent, configurable screen: spread at or below `$0.10`, at least `$100` visible notional on the thinner side across the top three levels, and a book no older than `2500 ms`. The spread and depth defaults can be changed with `market_quality.max_spread` and `market_quality.min_balanced_depth_usd`; freshness uses `orderbook.max_staleness_ms`. Markets that miss the spread or depth screen remain in the scan with explicit failure reasons. Stale or otherwise invalid books are excluded from scored results and surfaced as data-quality alerts. These are adjustable monitoring defaults, not validated risk or profitability cutoffs.
+
+The scanner emits **no buy/sell direction, fair-value estimate, outcome confidence, trade, paper fill, guaranteed profit, or P&L**. Neither a quality score nor passing the screen is evidence of profitability.
+
+## Run it
+
+```bash
 python -m venv .venv
-.\.venv\Scripts\Activate.ps1    # Linux/macOS: source .venv/bin/activate
+. .venv/bin/activate                  # Windows PowerShell: .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-pip install -e .                # Optional; pyproject.toml + conftest.py already configure pythonpath
+pip install -e .
 
-# Run full test suite (uvloop is automatically skipped on Windows)
-pytest -q
+# Optional Predict.fun protocol SDK (includes order-building / signing capabilities)
+pip install -e '.[predict-fun-sdk]'
 
-# Run offline automated BNB scenario suite
+# Deterministic offline market-quality demo
 python -m northline run-sim --in-memory
 
-# Verify / init / reset ledger
-python -m northline init-ledger
-python -m northline verify-ledger
+# One live, read-only scan; or continuous hunting until Ctrl-C
+python -m northline hunt
+python -m northline hunt --watch --interval 15
 
-# Launch multipage Streamlit dashboard (localhost-only: http://127.0.0.1:8501)
+# Dashboard
 streamlit run streamlit_app.py --server.address=127.0.0.1 --server.port=8501
-# Or on Windows: double-click start_dashboard_local.bat
 ```
 
-## Multipage Dashboard & Deployment
+`hunt` discovers up to **10,000** open markets by default and scans the full discovered universe each cycle; orderbooks are fetched in batches of at most **100**. Request rate limits still apply, so a full-universe cycle may take longer than the requested interval. JSON Lines include scan coverage, signal scores, data-quality reasons, and alerts. `markets_scanned` counts parsed book snapshots; `markets_scored` counts books that passed validation and produced a quality signal. `coverage_ratio` and `coverage_complete` reflect scored coverage of the eligible universe, so stale/crossed/malformed or missing snapshots, and an incomplete market directory, are reported as incomplete. Use `--market-limit` to set a smaller universe or `--markets-per-cycle` to choose a rotating slice.
 
-- **Pages (`app_pages/`):** `Overview`, `Opportunities` (with right-side trade inspection drawer), `Markets` (with interactive order-book depth ladder), `Risk` (exposure & circuit breakers), and `Audit ledger` (filterable SHA-256 chain with CSV/JSONL export).
-- **Cloud & OIDC Login:** See `DEPLOYMENT.md` and `.streamlit/secrets.toml.example` for Streamlit Community Cloud setup with OpenID Connect (`st.login()`) and `PREDICT_FUN_API_KEY`.
+The dashboard starts in offline Replay mode. To fetch live data, explicitly select **Live read-only**. Mainnet REST reads require `PREDICT_FUN_API_KEY` from an environment variable or deployment secret. Testnet REST may be keyless. The key is read-only and is never signing or order-placement authorization.
 
-## Read-Only Predict.fun Data
+## Architecture
 
-Set `PREDICT_FUN_API_KEY` in deployment secrets or the environment for authorized Mainnet reads. The dashboard also supports a masked, session-only **read-only** API key. This key is not wallet authorization or signing material. Confirm `rest_base_url`, `ws_url`, `markets_path`, and `orderbook_path_template` against the current Predict.fun developer documentation before using live data. Testnet REST reads may be keyless; Mainnet credentials are not forwarded to Testnet.
+- `northline/adapters/predict_fun.py` — read-only Predict.fun REST adapter, cursor pagination, batch orderbooks, request pacing, and worker-safe sessions.
+- `northline/discovery.py` / `northline/search.py` — structured market filtering, bounded full-universe/rotating scans, and book batching.
+- `northline/market_quality.py` — Decimal-based quality score and non-directional signal schema.
+- `northline/engine.py` / `northline/integrity.py` — stale/crossed data checks, quality scoring, ranking, and alerts.
+- `northline/live_feed.py` / `streamlit_app.py` — cached per-session read-only feed and dashboard.
 
-## Guarded Live-Execution Policy
+## SDK and design references
 
-Live orders are **not implemented** and cannot be enabled in this build. Any future implementation must keep execution disabled by default, require authenticated operator authorization plus a separate non-URL per-session confirmation and deployment live-enable flag, disclose all limits/assumptions before confirmation, and fail closed on unknown state. It must use an isolated, narrowly scoped signer and add atomic risk reservation, order-count/notional bounds, immediate book/fee/market revalidation, an operational kill switch, secret-safe audit records, lifecycle tests, and safe Testnet validation. See [RISK_CONTROLS.md](RISK_CONTROLS.md) for research-informed controls and the implementation boundary.
+The official Python SDK is available as an explicit optional install: `pip install -e '.[predict-fun-sdk]'`. The scanner continues to use its allowlisted read-only REST adapter: the SDK is a protocol/order-building library, not a REST market-discovery client, and Northline does not call its signing, approval, or transaction APIs. See [market-data and market-maker inspirations](docs/market-data-and-market-maker-inspirations.md) for how we apply monitoring ideas from Predict.fun market makers and Hummingbot without adopting order execution.
+
+## Safety
+
+No network write path exists in the hunter. Starting Replay mode does not contact Predict.fun. Live mode only reads open-market metadata and orderbooks. A higher score is not a forecast or assurance of execution or profit; venue data may change, and displayed depth is not a fill guarantee.

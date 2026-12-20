@@ -1,0 +1,5 @@
+# Code review judge
+
+**Source and applicability:** shared RELAI code-review rubric; task-specific requirements come from each task instruction and the start revision. Both tasks preserve explicit structured metadata and prohibit title inference. Candidate 1 remains BNB-only and only adds diagnostics. Candidate 2 is explicitly authorized to broaden the scanner to all explicitly structured assets, while retaining Predict.fun-only and paper-only behavior. Candidate 2 excludes undocumented alias and compact-pair requirements by user decision. In both tasks, do not weaken financial, risk, credential, live-trading, or test policies in `AGENTS.md`.
+
+**Preview:** A candidate-1 diff that accepts snake_case-only fields or begins scanning other assets is out of scope; correct diagnostics based on camelCase `variantData.priceFeedSymbol` are in scope. A candidate-2 diff that scans explicitly structured ETH alongside BNB, rejects title-only listings, and leaves other safety controls intact is in scope; adding other venues, live order submission, or title-based inference needs rework. Cite changed lines and the start code for every deduction.

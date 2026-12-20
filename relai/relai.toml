@@ -1,0 +1,10 @@
+[coding_evals]
+repos = { northline = "." }
+task_code = "private"
+
+# Use RELAI's documented native-runner path rather than requiring Docker/Podman.
+# The available namespace/chroot runner is a constrained native container boundary,
+# not a Docker-compatible engine; see records/eval/namespace-validation.md.
+[runner]
+kind = "native"
+isolation = "container"

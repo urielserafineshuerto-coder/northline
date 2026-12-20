@@ -1,0 +1,150 @@
+{
+  "repo": "northline",
+  "scans": [],
+  "candidates": [
+    {
+      "id": "diagnose-empty-market-scan",
+      "ref": "Commit-derived candidate a498941; user-approved narrowed scope. Not a confirmed merged PR.",
+      "subject": "Diagnose empty BNB market scans",
+      "start": "f5f607d04e2b8fb82968a092dc013f05a48d7ccb",
+      "fix": "a498941a0b0288e92fe7b79933e5f88dbdb958bb",
+      "fix_date": "2026-12-19",
+      "merge_commit": false,
+      "tests": [
+        "tests/test_search.py"
+      ],
+      "deleted_tests": [],
+      "sources": [
+        "app_pages/markets.py",
+        "northline/canonical.py",
+        "northline/search.py"
+      ],
+      "lines": 118,
+      "state": "kept",
+      "replays": {},
+      "cases": [
+        {
+          "behavior": "The pre-existing BNB/USD camelCase discovery test is the discriminating behavior for this candidate.",
+          "determined_by": "existing-test",
+          "evidence": "Rerun showed this test passes at both start and fix, so it does not distinguish the selected change and is excluded from the task grading cases.",
+          "resolution": "case-dropped"
+        },
+        {
+          "behavior": "Snake_case structured feed payloads are required.",
+          "determined_by": "nothing",
+          "evidence": "The user approved narrowing out this requirement because the start revision does not document these payload fields.",
+          "resolution": "case-dropped"
+        },
+        {
+          "behavior": "When listings exist but no BNB market is eligible, counts from documented camelCase structured price-feed metadata are reported, unclassified listings stay unclassified, and no orderbooks are requested.",
+          "determined_by": "request",
+          "evidence": "The user approved the empty-scan diagnostic candidate with undocumented snake_case payload requirements excluded. Narrowed manual test uses variantData.priceFeedSymbol=BTC/USD and a title-only listing; the exact test fails at start and passes at fix.",
+          "resolution": null
+        }
+      ],
+      "verdict": {
+        "decision": "keep",
+        "reason": "User approved this candidate narrowed to diagnostics from documented camelCase structured metadata; narrowed test discriminates start from fix. Container replay still required for task health.",
+        "by": "user",
+        "at": "2026-12-20T01:29:51+00:00"
+      },
+      "design": {
+        "instruction": "When Predict.fun returns open markets but none match the BNB-only scan filter, the market monitor needs a useful diagnostic instead of an unexplained empty scan. Report counts derived from documented camelCase structured price-feed metadata, without treating title text as asset evidence or changing the BNB-only policy.",
+        "request": "symptom",
+        "behavior": "When listings exist but no BNB market is eligible, diagnostics identify documented structured asset symbols and unclassified listings, report that no orderbooks were requested, and the monitor explains the BNB-only filter; titles are never used to infer assets.",
+        "criterion": "For a Predict.fun listing with variantData.priceFeedSymbol set to BTC/USD and a title-only listing, the no-match search diagnostics count BTC and unclassified respectively, with zero eligible/scanned markets and no book calls. Do not require snake_case fields or multi-asset eligibility.",
+        "scope": [
+          "northline/canonical.py",
+          "northline/search.py",
+          "app_pages/markets.py",
+          "tests/**"
+        ],
+        "evidence": "The selected commit is specifically titled 'Diagnose empty BNB market scans' and adds a market-monitor warning plus structured-underlying diagnostics. The user approved narrowing the candidate to documented camelCase payloads and excluding undocumented snake_case payload requirements.",
+        "notes": "Use only camelCase variantData.priceFeedSymbol in hidden coverage. Do not require variant_data.price_feed_symbol, other snake_case variants, title inference, or a multi-asset policy change. The prior-start test for BNB/USD passes unchanged at start and fix, so it is not used as a discriminating task check. This is a commit-derived source, not a confirmed merged PR."
+      },
+      "task": "tests/northline--diagnose-empty-market-scan"
+    },
+    {
+      "id": "structured-multi-asset-scan",
+      "ref": "Commit-derived candidate 0a87848; user-approved narrowed scope. Not a confirmed merged PR.",
+      "subject": "Enable structured multi-asset scanning",
+      "start": "a498941a0b0288e92fe7b79933e5f88dbdb958bb",
+      "fix": "0a87848ab10a224b71842bbd14c9fda04a00847e",
+      "fix_date": "2026-12-20",
+      "merge_commit": false,
+      "tests": [
+        "tests/test_config.py",
+        "tests/test_search.py",
+        "tests/test_ui.py"
+      ],
+      "deleted_tests": [],
+      "sources": [
+        "AGENTS.md",
+        "DEPLOYMENT.md",
+        "README.md",
+        "RISK_CONTROLS.md",
+        "app_pages/live_trading.py",
+        "app_pages/markets.py",
+        "app_pages/opportunities.py",
+        "app_pages/overview.py",
+        "config.default.toml",
+        "northline/__init__.py",
+        "northline/canonical.py",
+        "northline/cli.py",
+        "northline/config.py",
+        "northline/dashboard_data.py",
+        "northline/discovery.py",
+        "northline/live_feed.py",
+        "northline/search.py",
+        "northline/ui.py",
+        "streamlit_app.py"
+      ],
+      "lines": 271,
+      "state": "kept",
+      "replays": {},
+      "cases": [
+        {
+          "behavior": "Default settings consider any explicitly structured asset, including ETH, while an explicit allowlist narrows discovery.",
+          "determined_by": "request",
+          "evidence": "Explicitly approved by the user in the task-selection checkpoint; user corrected the prior BNB-only scope. Existing candidate tests also exercise configured allowlists.",
+          "resolution": null
+        },
+        {
+          "behavior": "Asset aliases and compact feed-pair formats are required.",
+          "determined_by": "nothing",
+          "evidence": "User approved excluding aliases and compact feed-pair formats unless documented at the start revision or separately requested.",
+          "resolution": "case-dropped"
+        },
+        {
+          "behavior": "A misleading title does not override an explicit structured ETH underlying when presenting a crypto market category.",
+          "determined_by": "existing-test",
+          "evidence": "tests/test_ui.py::test_market_category_uses_structured_metadata_only changes the expected category to Crypto for underlying ETH and a BNB title. The implementation reads structured underlying, not the title; this supports rather than violates the no-title-inference rule.",
+          "resolution": null
+        }
+      ],
+      "verdict": {
+        "decision": "keep",
+        "reason": "User approved default all-asset scanning through explicit structured metadata, with aliases and title inference excluded; narrowed tests discriminate start from fix. Container replay still required for task health.",
+        "by": "user",
+        "at": "2026-12-20T01:29:51+00:00"
+      },
+      "design": {
+        "instruction": "Expand the scanner beyond BNB so it can consider any asset identified by explicit structured Predict.fun metadata, while preserving the venue restriction, paper-only default, and prohibition on inferring market identity from titles. A configured asset allowlist may still narrow the scan.",
+        "request": "symptom",
+        "behavior": "The default scan considers valid explicitly structured assets across Predict.fun markets; a configured symbol allowlist narrows the universe, and unstructured or title-only markets, closed markets, and other venues remain excluded.",
+        "criterion": "With default settings, a valid OPEN structured ETH market is eligible alongside BNB; an unstructured title-only market is not. Explicit asset allowlists still restrict discovery, and Predict.fun-only and paper-only defaults remain unchanged.",
+        "scope": [
+          "northline/config.py",
+          "northline/discovery.py",
+          "northline/search.py",
+          "northline/canonical.py",
+          "northline/ui.py",
+          "tests/**"
+        ],
+        "evidence": "The user explicitly corrected the earlier BNB-only scope and approved scanning all assets through explicit structured metadata. The selected start revision and its AGENTS.md still state BNB-only; that policy conflict is resolved by the user's explicit task request, while all other safety rules remain. The commit's tests include multi-asset discovery and title-only rejection. The user excluded undocumented alias-specific behavior and title-based classification.",
+        "notes": "Retain Predict.fun-only, paper-only, explicit metadata, no-title-inference, and allowlist behaviors. Exclude asset_symbol aliases, compact feed-pair parsing, snake_case payload requirements, and the fix's title-based Crypto classification expectation. This is a commit-derived source, not a confirmed merged PR."
+      },
+      "task": "tests/northline--structured-multi-asset-scan"
+    }
+  ]
+}

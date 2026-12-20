@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://northline.invalid/chat-native-superpowers-harness/run-record.schema.json",
+  "title": "Chat-native Superpowers run record",
+  "description": "An explicit, secret-free record of a chat-operated coding run. The Python writer applies additional secret-name and secret-shaped-value checks.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "run_id",
+    "started_at",
+    "task_summary",
+    "skills_used",
+    "files_changed",
+    "checks",
+    "self_review",
+    "limitations"
+  ],
+  "properties": {
+    "run_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+    },
+    "started_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "task_summary": {
+      "type": "string",
+      "minLength": 1
+    },
+    "skills_used": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "path"],
+        "properties": {
+          "name": {"type": "string", "minLength": 1},
+          "path": {"$ref": "#/$defs/repositoryPath"}
+        }
+      }
+    },
+    "files_changed": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/repositoryPath"}
+    },
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["label", "exit_code", "summary"],
+        "properties": {
+          "label": {"type": "string", "minLength": 1},
+          "exit_code": {"type": "integer"},
+          "summary": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    "self_review": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "findings"],
+      "properties": {
+        "status": {"const": "self_review"},
+        "findings": {
+          "type": "array",
+          "items": {"type": "string"}
+        }
+      }
+    },
+    "limitations": {
+      "type": "array",
+      "items": {"type": "string"}
+    }
+  },
+  "$defs": {
+    "repositoryPath": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.?(/|$))(?!.*\\\\).+$"
+    }
+  }
+}

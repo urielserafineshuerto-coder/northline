@@ -1,4 +1,4 @@
-"""Northline 2.0 — paper-only structured-asset scanner for Predict.fun."""
+"""Northline — read-only Predict.fun market-quality hunter."""
 
 from northline.config import SafetyViolationError, Settings, load_settings
 

@@ -1,0 +1,608 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index a40ae77..6ad4318 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,16 +1,16 @@
+ # AGENTS.md — Northline 2.0 Project Policy
+ 
+-**Revision:** 2026-12-19 (owner-authorized replacement)
++**Revision:** 2026-12-19 (owner-authorized replacement; structured multi-asset scope)
+ 
+-Northline is a BNB-only Predict.fun market scanner and execution system. Correctness, capital protection, and an explicit operator decision take precedence over automation convenience. Live execution may be developed for future use, but it is disabled by default and must satisfy the controls below before any order can be submitted.
++Northline is a structured multi-asset Predict.fun market scanner and execution system. Correctness, capital protection, and an explicit operator decision take precedence over automation convenience. Live execution may be developed for future use, but it is disabled by default and must satisfy the controls below before any order can be submitted.
+ 
+ ## 1. Venue, Asset, and Execution Modes
+ 
+-- **Asset scope:** `Settings.assets` remains exactly `("BNB",)`. Do not add other assets or multi-asset overrides without a separate owner-approved policy revision.
++- **Asset scope:** `Settings.assets == ("*",)` means scan any Predict.fun market with a valid, explicitly structured asset symbol; a configured symbol tuple is an optional narrower allowlist. Never infer assets from titles or free text. Do not add venues.
+ - **Venue scope:** `Settings.allowed_venue` remains exactly `"predict.fun"`. Do not add other venues.
+ - **Default mode:** replay/paper mode is the default. Live order execution must be disabled unless the operator explicitly enables it for the current authenticated session and the live-trading environment flag is enabled.
+ - **No implicit enablement:** entering an API key, selecting Live Read-Only, starting the dashboard, loading a saved URL, or refreshing a page must never enable live execution. Live Dry Run remains non-writing.
+-- **Explicit confirmation:** before each live session begins, show the venue, BNB scope, bankroll, per-trade limits, fee/slippage assumptions, and kill-switch state. Require a separate, non-query-string confirmation. The live-enable state expires when the session ends or configuration changes.
++- **Explicit confirmation:** before each live session begins, show the venue, configured asset scope, bankroll, per-trade limits, fee/slippage assumptions, and kill-switch state. Require a separate, non-query-string confirmation. The live-enable state expires when the session ends or configuration changes.
+ - **Kill switch:** provide an immediate control that blocks new orders, stops automated strategies, and visibly reports any outstanding order state. The system must fail closed if its state is unknown.
+ - **Trading API scope:** order creation and cancellation may only be added behind the above controls, authenticated-user authorization, test coverage, and an explicit operator action. No background execution is permitted while live enablement is absent.
+ 
+diff --git a/DEPLOYMENT.md b/DEPLOYMENT.md
+index 315e596..e669086 100644
+--- a/DEPLOYMENT.md
++++ b/DEPLOYMENT.md
+@@ -1,6 +1,6 @@
+ # Northline 2.0 — Easy Access & Cloud Deployment Guide
+ 
+-The current Northline 2.0 application is **paper-only** (`paper_only = True`), **BNB-only** (`assets = ("BNB",)`), and locked to **`predict.fun`**. The project policy permits a future guarded-live implementation, but no live order creation, cancellation, signing, or fund movement exists today. Live mode reads Predict.fun listings and order books only; Dry Run simulates fills and fees on paper. Do not treat API-key entry as trading authorization. See [RISK_CONTROLS.md](RISK_CONTROLS.md) for the guardrails required before any future live execution is considered.
++The current Northline 2.0 application is **paper-only** (`paper_only = True`) and locked to **`predict.fun`**. By default, `assets = ["*"]` scans markets with explicit structured asset metadata; titles are never used to infer assets. The project policy permits a future guarded-live implementation, but no live order creation, cancellation, signing, or fund movement exists today. Live mode reads Predict.fun listings and order books only; Dry Run simulates fills and fees on paper. Do not treat API-key entry as trading authorization. See [RISK_CONTROLS.md](RISK_CONTROLS.md) for the guardrails required before any future live execution is considered.
+ 
+ ---
+ 
+@@ -18,7 +18,7 @@ Double-click **`start_dashboard_local.bat`** (or run `.\start_dashboard_local.ps
+ 
+ You can connect your read-only `PREDICT_FUN_API_KEY` in any of three ways:
+ 
+-1. **Sidebar session input (fastest for testing):** Open the dashboard and paste your key into **Live Predict.fun read-only feed -> Read-only API key (session only)** in the left sidebar. The dashboard **automatically switches** to **`Live Read-Only`** mode and loads live `https://api.predict.fun/v1` BNB prices and order books into the **Live trading & orderbook** view. The key stays strictly in your current browser session memory (never written to disk, URLs, or `os.environ`).
++1. **Sidebar session input (fastest for testing):** Open the dashboard and paste your key into **Live Predict.fun read-only feed -> Read-only API key (session only)** in the left sidebar. The dashboard **automatically switches** to **`Live Read-Only`** mode and loads live `https://api.predict.fun/v1` market listings and eligible order books into the **Live trading & orderbook** view. The key stays strictly in your current browser session memory (never written to disk, URLs, or `os.environ`).
+ 2. **Local `.streamlit/secrets.toml`:** Copy `.streamlit/secrets.toml.example` to `.streamlit/secrets.toml` and set `PREDICT_FUN_API_KEY = "..."`.
+ 3. **Environment variable:** Set `PREDICT_FUN_API_KEY` in your shell before launching.
+ 
+diff --git a/README.md b/README.md
+index 4051063..b2b2b6f 100644
+--- a/README.md
++++ b/README.md
+@@ -1,12 +1,12 @@
+-# Northline 2.0 — BNB-Only Depth-Aware Predict.fun Scanner
++# Northline 2.0 — Depth-Aware Predict.fun Scanner
+ 
+-Predict.fun · **BNB markets exclusively** · Read-only live market data · Paper execution only · Correctness first.
++Predict.fun · **Structured multi-asset markets** · Read-only live market data · Paper execution only · Correctness first.
+ 
+ The owner-authorized project policy permits *future* guarded live execution, but the current application remains paper-only: it has no signing, order creation/cancellation, or fund-movement implementation. The policy permission is not evidence of live-trading readiness.
+ 
+ ## Hard Architectural Guarantees
+ 
+-- **Locked Safety Scope** (`northline/config.py`): `Settings.assets == ("BNB",)`, `allowed_venue == "predict.fun"`, and `paper_only == True` remain enforced in the current build. Any override breaching these raises `SafetyViolationError`.
++- **Locked Safety Scope** (`northline/config.py`): `Settings.allowed_venue == "predict.fun"` and `paper_only == True` remain enforced. `Settings.assets == ("*",)` scans only markets with explicit structured asset metadata; a configured symbol tuple narrows that set. Titles are never used to infer assets.
+ - **No Live Execution Path**: `VenueAdapter` and `PredictFunReadOnlyAdapter` contain zero signing, wallet, order-submission, cancellation, or fund-movement code. Live mode means read-only market data; Dry Run means paper simulation against live books.
+ - **Risk Fail-Closed Behavior** (`northline/risk.py`): finite Decimal limits, bankroll/opportunity/market/concurrent/unhedged checks, a latched kill switch, and synchronized paper risk-state updates. These checks are not a live-order reservation mechanism.
+ - **Shared YES-Indexed Order Book** (`northline/orderbook.py`): Stores indexSet 1 (`YES`) only and derives `NO` by exact `Decimal` complement (`NO_ask = 1 - YES_bid`, `NO_bid = 1 - YES_ask`), enforcing `YES + NO == 1`, rejecting crossed/stale/precision-violating books, treating WS updates as full snapshots, and excluding `settlementsPending` depth.
+diff --git a/RISK_CONTROLS.md b/RISK_CONTROLS.md
+index f1e42c5..5672da9 100644
+--- a/RISK_CONTROLS.md
++++ b/RISK_CONTROLS.md
+@@ -1,6 +1,6 @@
+ # Risk-management controls and current implementation boundary
+ 
+-**Scope:** BNB markets on Predict.fun only. This is engineering guidance, not legal advice or a claim of regulatory compliance. No jurisdiction-specific assessment has been performed.
++**Scope:** Structured-asset markets on Predict.fun only. This is engineering guidance, not legal advice or a claim of regulatory compliance. No jurisdiction-specific assessment has been performed.
+ 
+ ## Research basis
+ 
+@@ -12,7 +12,7 @@ These sources inform prudent technical safeguards only; they do not establish th
+ 
+ ## Current application state
+ 
+-- `Settings` still hard-locks BNB, Predict.fun, and `paper_only=True`. This is intentionally stricter than the policy's permission to develop a future guarded-live mode.
++- `Settings` hard-locks Predict.fun and `paper_only=True`. `assets=["*"]` accepts any market with explicit structured asset metadata; an explicit configured tuple narrows discovery. No asset is inferred from a title.
+ - Predict.fun integration is read-only. The application has no order submission/cancellation, wallet authorization, signing, or fund movement path. “Live” is read-only data; “Live Dry Run” is paper simulation.
+ - Existing Decimal profitability thresholds, observed executable-depth checks, exact fee logic, and configured paper risk limits remain in place. The risk manager now validates unhedged notional when supplied, rejects invalid market IDs and fill attempts that fail its limits, synchronizes state updates, and exposes a latched kill-switch operation for its in-process risk state.
+ - That in-process paper risk manager is **not** an atomic live-order reservation service. The dashboard's kill state is not a live venue kill switch because there is no live order path. Do not describe the current build as live-ready or protected by an operational venue kill switch.
+@@ -21,7 +21,7 @@ These sources inform prudent technical safeguards only; they do not establish th
+ ## Required before any future live order implementation
+ 
+ 1. Keep execution off by default behind both a deployment live-enable flag and an authenticated operator's separate per-session, non-query-string confirmation. Expire enablement on session end and configuration change. API-key presence, refresh, startup, URL state, and dry-run must never enable writes.
+-2. Before confirmation, display venue and BNB scope, bankroll, per-order/per-market/concurrent/unhedged caps, loss/drawdown limits, fee and slippage assumptions, and kill-switch/outstanding-order state. Unknown state blocks trading.
++2. Before confirmation, display venue and configured asset scope, bankroll, per-order/per-market/concurrent/unhedged caps, loss/drawdown limits, fee and slippage assumptions, and kill-switch/outstanding-order state. Unknown state blocks trading.
+ 3. Isolate signing behind an approved signer with a narrow Predict.fun-only API, strict schemas, endpoint allowlists, authenticated operator identity, replay protection, and secret-free audit logging. Never expose raw keys to browser/session state or implement arbitrary transaction signing.
+ 4. Revalidate the complete, current market status, canonical book, fee rate, precision, executable depth, size, settlement proof, and expected net profit immediately before submission. Reject stale, partial, crossed, malformed, unsupported, or uncertain data. Preserve Decimal financial arithmetic, confidence exactly `Decimal("1.0")`, the 100-bps net ROI floor, and the existing dollar-profit floor.
+ 5. Add a hard order-notional ceiling, per-scan order-count limit, duplicate-order protection, rate limits, bounded retries/timeouts, and atomic risk reservations that aggregate open orders with current positions. Any failed check, API/auth error, rejected/ambiguous order, or unknown outstanding-order/kill-switch state stops new orders.
+diff --git a/app_pages/live_trading.py b/app_pages/live_trading.py
+index 1cbfeea..065a308 100644
+--- a/app_pages/live_trading.py
++++ b/app_pages/live_trading.py
+@@ -52,7 +52,7 @@ if category_filter != "All":
+ 
+ if not books:
+     if category_filter == "Sports":
+-        st.info("Sports are visible as a category filter, but non-BNB markets are excluded by the locked scanner scope.", icon=":material/sports:")
++        st.info("Sports/event markets without an explicitly structured underlying asset are excluded from this asset scanner.", icon=":material/sports:")
+     if summary.get("error"):
+         st.warning(summary["error"], icon=":material/wifi_off:")
+     st.info("No orderbooks are available. Choose Deterministic replay or select Live Read-Only / Live Dry Run. Mainnet requires a securely configured API key; Predict documents Testnet REST reads as keyless.", icon=":material/menu_book:")
+diff --git a/app_pages/markets.py b/app_pages/markets.py
+index 82ed7b6..41416bf 100644
+--- a/app_pages/markets.py
++++ b/app_pages/markets.py
+@@ -24,14 +24,14 @@ visible_ids = {str(m.get("market_id")) for m in visible_markets}
+ visible_books = {mid: book for mid, book in books.items() if category_filter == "All" or str(mid) in visible_ids}
+ 
+ st.title("Market monitor", anchor=False)
+-st.caption(f"Category: {category_filter} · Structured category labels only · strategy scope remains BNB-only")
++st.caption(f"Category: {category_filter} · Predict.fun only · all explicitly structured assets")
+ 
+ if summary.get("error"):
+     st.error(str(summary["error"]), icon=":material/wifi_off:")
+ 
+ if search:
+     listed_count = int(search.get("markets_listed", 0) or 0)
+-    eligible_count = int(search.get("eligible_bnb_markets", 0) or 0)
++    eligible_count = int(search.get("eligible_markets", 0) or 0)
+     if listed_count > 0 and eligible_count == 0:
+         counts = search.get("structured_underlying_counts", {})
+         if isinstance(counts, dict) and counts:
+@@ -40,19 +40,19 @@ if search:
+         else:
+             breakdown = "no structured asset symbols were recognized"
+         st.warning(
+-            f"Received {listed_count} market listings, but none matched the BNB-only filter, "
++            f"Received {listed_count} market listings, but none had eligible structured asset metadata, "
+             f"so no orderbooks were requested. Structured asset metadata: {breakdown}. "
+-            "Titles are intentionally not used to guess the asset. If BNB markets are expected, "
+-            "this metadata summary helps identify an API-schema mismatch.",
++            "Titles are intentionally not used to guess the asset. This summary helps identify "
++            "an API-schema mismatch.",
+             icon=":material/troubleshoot:",
+         )
+     a, b, c, d = st.columns(4)
+     a.metric("Markets listed", search.get("markets_listed", 0))
+-    b.metric("Eligible BNB", search.get("eligible_bnb_markets", 0))
++    b.metric("Eligible markets", search.get("eligible_markets", 0))
+     c.metric("Books scanned", search.get("markets_scanned", 0))
+     d.metric("Next rotation", search.get("next_scan_offset", 0))
+-    total = max(1.0, float_or_zero(search.get("eligible_bnb_markets")))
+-    st.progress(min(1.0, float_or_zero(search.get("markets_scanned")) / total), text="This cycle’s book coverage (rotation across eligible BNB markets)")
++    total = max(1.0, float_or_zero(search.get("eligible_markets")))
++    st.progress(min(1.0, float_or_zero(search.get("markets_scanned")) / total), text="This cycle’s book coverage (rotation across eligible markets)")
+     st.caption(
+         f"Discovery {float_or_zero(search.get('discovery_elapsed_ms')):.0f} ms · "
+         f"orderbook fetch + parse {float_or_zero(search.get('orderbooks_elapsed_ms')):.0f} ms · "
+@@ -84,9 +84,9 @@ with universe_tab:
+             width="stretch", hide_index=True,
+         )
+     elif category_filter == "Sports":
+-        st.info("No sports markets are available in this BNB-only scanner. The category filter is shown for navigation, but the locked engine will not scan non-BNB markets.", icon=":material/sports:")
++        st.info("This market scanner requires a structured underlying asset. Sports/event contracts without one are excluded; titles are never used to infer assets.", icon=":material/sports:")
+     else:
+-        st.info("No BNB markets in this snapshot. Live discovery requires structured BNB metadata; titles are intentionally not used as a fallback.", icon=":material/search_off:")
++        st.info("No markets with explicitly structured asset metadata are available in this snapshot. Titles are intentionally not used as a fallback.", icon=":material/search_off:")
+ 
+ with heartbeat_tab:
+     st.subheader("Current market prices")
+diff --git a/app_pages/opportunities.py b/app_pages/opportunities.py
+index fde8dd0..118ed60 100644
+--- a/app_pages/opportunities.py
++++ b/app_pages/opportunities.py
+@@ -45,7 +45,7 @@ st.caption(
+ if search:
+     st.caption(
+         f"Automated search · {search.get('markets_scanned', 0)} books scanned · "
+-        f"{search.get('eligible_bnb_markets', 0)} eligible BNB markets · "
++        f"{search.get('eligible_markets', 0)} eligible structured-asset markets · "
+         f"rotation {search.get('scan_offset', 0)} → {search.get('next_scan_offset', 0)}"
+     )
+ 
+diff --git a/app_pages/overview.py b/app_pages/overview.py
+index e92d305..635d540 100644
+--- a/app_pages/overview.py
++++ b/app_pages/overview.py
+@@ -30,19 +30,19 @@ paper_pnl = sum((float_or_zero(t.get("pnl")) for t in trades if isinstance(t, di
+ bankroll = float_or_zero(st.session_state.get("paper_bankroll", 300))
+ exposure = float_or_zero(risk.get("exposure"))
+ market_count = (
+-    search.get("eligible_bnb_markets", len(markets))
++    search.get("eligible_markets", len(markets))
+     if category_filter == "All"
+     else len(markets)
+ )
+ 
+ st.title("Market overview", anchor=False)
+-st.caption(f"{category_filter} category · Predict.fun · paper-only scanner · engine scope remains BNB-only")
++st.caption(f"{category_filter} category · Predict.fun only · paper-only scanner · structured asset metadata required")
+ 
+ if summary.get("error"):
+     st.warning(summary["error"], icon=":material/wifi_off:")
+ 
+ k1, k2, k3, k4 = st.columns(4)
+-k1.metric("BNB markets", market_count, help="Active markets with explicit BNB metadata")
++k1.metric("Eligible markets", market_count, help="Active markets with explicit structured asset metadata")
+ k2.metric("Verified opportunities", verified_count, help="Candidates that pass settlement proof and risk buffers")
+ k3.metric("Paper net P&L", format_usd(paper_pnl, signed=True), delta=f"{paper_pnl / bankroll * 100:.2f}% of bankroll" if bankroll else None)
+ k4.metric("Paper exposure", format_usd(exposure), delta=f"of {format_usd(bankroll)} bankroll")
+@@ -116,5 +116,5 @@ with right:
+         if risk.get("kill_switch"):
+             st.error("Paper risk kill switch is engaged.", icon=":material/gpp_bad:")
+         else:
+-            st.success("Paper-only · BNB-only · Predict.fun-only", icon=":material/shield:")
++            st.success("Paper-only · structured assets · Predict.fun-only", icon=":material/shield:")
+         st.caption("Every candidate is depth-aware and settlement-proved. No wallet, signing, or live order submission is present.")
+diff --git a/config.default.toml b/config.default.toml
+index 8985c48..92c9fb6 100644
+--- a/config.default.toml
++++ b/config.default.toml
+@@ -1,9 +1,10 @@
+ # Northline 2.0 safe-by-default configuration.
+-# Safety locks (venue, assets, paper_only) CANNOT be loosened at runtime.
++# Venue and paper-only locks cannot be loosened. assets=["*"] scans any market
++# with an explicit structured asset symbol; use a list to restrict the universe.
+ 
+ [safety]
+ allowed_venue = "predict.fun"
+-assets = ["BNB"]
++assets = ["*"]
+ paper_only = true
+ 
+ [predict_fun]
+diff --git a/northline/__init__.py b/northline/__init__.py
+index d807d89..0b7c985 100644
+--- a/northline/__init__.py
++++ b/northline/__init__.py
+@@ -1,4 +1,4 @@
+-"""Northline 2.0 — paper-only BNB arbitrage engine for Predict.fun."""
++"""Northline 2.0 — paper-only structured-asset scanner for Predict.fun."""
+ 
+ from northline.config import SafetyViolationError, Settings, load_settings
+ 
+diff --git a/northline/canonical.py b/northline/canonical.py
+index db423f1..d38040f 100644
+--- a/northline/canonical.py
++++ b/northline/canonical.py
+@@ -52,6 +52,12 @@ def _dec_or_none(value: Any) -> Decimal | None:
+         return None
+ 
+ 
++_COMMON_ASSET_SYMBOLS = {
++    "ADA", "AVAX", "BCH", "BNB", "BTC", "BUSD", "DOGE", "DOT", "ETH", "FDUSD",
++    "LINK", "LTC", "NEAR", "SHIB", "SOL", "TON", "TRX", "USDC", "USDT", "XRP",
++}
++
++
+ def _normalize_asset_symbol(value: Any) -> str:
+     """Normalize an explicit asset or price-feed pair, never free text."""
+     if not isinstance(value, str) or not value.strip():
+@@ -62,13 +68,15 @@ def _normalize_asset_symbol(value: Any) -> str:
+         if separator in symbol:
+             return "".join(char for char in symbol.split(separator, 1)[0] if char.isalnum())
+     compact = "".join(char for char in symbol if char.isalnum())
+-    if compact in {"BNB", "BTC", "ETH"}:
++    if compact in _COMMON_ASSET_SYMBOLS:
+         return compact
+-    # Compact BASEQUOTE feeds have an ambiguous USD/BUSD suffix, so only
+-    # map explicitly supported base tickers rather than guessing a split.
+-    for base in ("BNB", "BTC", "ETH"):
+-        if compact.startswith(base) and compact[len(base):] in {"USD", "USDT", "USDC", "BUSD"}:
+-            return base
++    # BUSD overlaps the suffix of some USD pairs; prefer it only when the
++    # resulting base is a familiar ticker, then parse other common quotes.
++    if compact.endswith("BUSD") and compact[:-4] in _COMMON_ASSET_SYMBOLS:
++        return compact[:-4]
++    for quote in ("USDT", "USDC", "FDUSD", "TUSD", "USD"):
++        if compact.endswith(quote) and len(compact) > len(quote):
++            return compact[:-len(quote)]
+     return compact
+ 
+ 
+@@ -79,9 +87,20 @@ def _structured_underlying(data: dict[str, Any]) -> str:
+     documented camelCase fields and equivalent snake_case serialization, but
+     never use titles or free-form descriptions to identify the asset.
+     """
+-    direct = _normalize_asset_symbol(data.get("underlying", data.get("symbol", "")))
+-    if direct:
+-        return direct
++    for key in (
++        "underlying", "underlyingAsset", "underlying_asset", "asset",
++        "assetSymbol", "asset_symbol", "symbol",
++    ):
++        value = data.get(key)
++        if isinstance(value, dict):
++            value = next(
++                (value.get(field) for field in ("symbol", "ticker", "code")
++                 if isinstance(value.get(field), str) and value.get(field).strip()),
++                "",
++            )
++        direct = _normalize_asset_symbol(value)
++        if direct:
++            return direct
+ 
+     candidates: list[dict[str, Any]] = []
+     for key in ("variantData", "variantDetails", "variant_data", "variant_details"):
+@@ -95,7 +114,10 @@ def _structured_underlying(data: dict[str, Any]) -> str:
+         symbol = next(
+             (
+                 candidate.get(key)
+-                for key in ("priceFeedSymbol", "price_feed_symbol", "symbol")
++                for key in (
++                    "priceFeedSymbol", "price_feed_symbol", "baseAsset", "base_asset",
++                    "underlying", "asset", "assetSymbol", "asset_symbol", "symbol", "ticker",
++                )
+                 if isinstance(candidate.get(key), str) and candidate.get(key).strip()
+             ),
+             "",
+diff --git a/northline/cli.py b/northline/cli.py
+index bcce873..8a00fc3 100644
+--- a/northline/cli.py
++++ b/northline/cli.py
+@@ -53,7 +53,7 @@ def _cmd_reset_ledger(args: argparse.Namespace) -> int:
+ 
+ 
+ def build_parser() -> argparse.ArgumentParser:
+-    parser = argparse.ArgumentParser(prog="northline", description="Northline 2.0 BNB scanner and paper simulator")
++    parser = argparse.ArgumentParser(prog="northline", description="Northline 2.0 Predict.fun scanner and paper simulator")
+     sub = parser.add_subparsers(dest="command", required=True)
+     p_sim = sub.add_parser("run-sim", help="Run offline BNB scenario suite")
+     p_sim.add_argument("--in-memory", action="store_true", help="Run without touching disk")
+diff --git a/northline/config.py b/northline/config.py
+index 27d3b0a..55fe09c 100644
+--- a/northline/config.py
++++ b/northline/config.py
+@@ -1,9 +1,9 @@
+ """Safety configuration for the current paper-only Northline build.
+ 
+-The current application enforces assets == ("BNB",),
+-allowed_venue == "predict.fun", and paper_only is True. The policy permits
+-future guarded live execution, but this build has no live order path; changing
+-these locks is not a live-trading implementation.
++The application is locked to Predict.fun and paper execution. Asset scope is
++configurable: ("*",) means all markets with an explicit structured asset
++symbol; an explicit tuple restricts discovery to those symbols. This build
++has no live order path; changing asset scope does not enable trading.
+ """
+ 
+ from __future__ import annotations
+@@ -28,7 +28,7 @@ class SafetyViolationError(ValueError):
+ class Settings:
+     """Immutable engine settings with hard safety locks."""
+ 
+-    assets: tuple[str, ...] = ("BNB",)
++    assets: tuple[str, ...] = ("*",)
+     allowed_venue: str = "predict.fun"
+     paper_only: bool = True
+     mode: str = "replay"
+@@ -56,10 +56,25 @@ class Settings:
+     max_staleness_ms: float = 2500.0
+ 
+     def __post_init__(self) -> None:
+-        if tuple(self.assets) != ("BNB",):
++        if isinstance(self.assets, (str, bytes)):
++            raise SafetyViolationError("assets must be a sequence of symbols, not a string")
++        try:
++            if any(not isinstance(asset, str) for asset in self.assets):
++                raise SafetyViolationError("each configured asset must be a string symbol")
++            assets = tuple(asset.strip().upper() for asset in self.assets)
++        except TypeError as exc:
++            raise SafetyViolationError("assets must be a non-empty sequence of symbols") from exc
++        if not assets:
++            raise SafetyViolationError("assets must contain '*' or at least one structured asset symbol")
++        if assets != ("*",) and (
++            "*" in assets
++            or len(set(assets)) != len(assets)
++            or any(not asset.isalnum() for asset in assets)
++        ):
+             raise SafetyViolationError(
+-                f"Asset lock breached: assets must be ('BNB',), got {self.assets!r}"
++                "assets must be ('*',) or unique alphanumeric symbols without wildcards"
+             )
++        object.__setattr__(self, "assets", assets)
+         if self.allowed_venue != "predict.fun":
+             raise SafetyViolationError(
+                 f"Venue lock breached: allowed_venue must be 'predict.fun', "
+@@ -143,8 +158,10 @@ def load_settings(path: str | Path | None = None) -> Settings:
+     ob = raw.get("orderbook", {})
+     storage = raw.get("storage", {})
+ 
+-    assets_raw = safety.get("assets", ["BNB"])
+-    assets = tuple(str(a).upper() for a in assets_raw)
++    assets_raw = safety.get("assets", ["*"])
++    if not isinstance(assets_raw, list) or any(not isinstance(asset, str) for asset in assets_raw):
++        raise SafetyViolationError("safety.assets must be an array of string symbols")
++    assets = tuple(assets_raw)
+     return Settings(
+         assets=assets,
+         allowed_venue=str(safety.get("allowed_venue", "predict.fun")),
+diff --git a/northline/dashboard_data.py b/northline/dashboard_data.py
+index e88cfa3..a9eb92b 100644
+--- a/northline/dashboard_data.py
++++ b/northline/dashboard_data.py
+@@ -312,6 +312,7 @@ def _live_snapshot(
+             page_size=100,
+             markets_per_cycle=100,
+             scan_offset=search_offset,
++            allowed_assets=settings.assets,
+         )
+         markets = list(search.markets)
+         books = search.books
+diff --git a/northline/discovery.py b/northline/discovery.py
+index f96a765..109bae2 100644
+--- a/northline/discovery.py
++++ b/northline/discovery.py
+@@ -19,21 +19,37 @@ def discover_markets(
+     min_liquidity_usd: Decimal = ZERO,
+     limit: int = 100,
+     payloads: list[dict[str, Any]] | None = None,
++    allowed_assets: tuple[str, ...] = ("*",),
+ ) -> list[CanonicalMarket]:
+-    """Return active, explicitly tagged BNB markets with sufficient liquidity.
++    """Return active markets with structured asset metadata.
+ 
+-    Market titles are display-only and never inspected. If liquidity fields
+-    are missing they are not guessed from price values; the resting depth
+-    checks in the orderbook scanner remain the execution-quality gate.
++    ``("*",)`` accepts any explicitly identified underlying; an explicit tuple
++    restricts discovery to those symbols. Market titles are display-only and
++    never inspected. Missing asset identity is rejected, never inferred.
+     """
+     if payloads is None:
+         if adapter is None:
+             raise ValueError("an adapter or pre-fetched payloads is required")
+         payloads = adapter.list_markets(limit=limit)
++    if isinstance(allowed_assets, (str, bytes)):
++        raise ValueError("allowed_assets must be a symbol sequence, not a string")
++    scope = tuple(str(asset).strip().upper() for asset in allowed_assets)
++    if not scope or (
++        scope != ("*",)
++        and (
++            "*" in scope
++            or len(set(scope)) != len(scope)
++            or any(not asset.isalnum() for asset in scope)
++        )
++    ):
++        raise ValueError("allowed_assets must be ('*',) or a unique explicit symbol list")
+     markets: list[CanonicalMarket] = []
+     for payload in payloads:
+         market = from_market_payload(payload)
+-        if market.market_id <= 0 or market.underlying.strip().upper() != "BNB":
++        underlying = market.underlying.strip().upper()
++        if market.market_id <= 0 or not underlying:
++            continue
++        if scope != ("*",) and underlying not in scope:
+             continue
+         if not _is_open_market(payload):
+             continue
+diff --git a/northline/live_feed.py b/northline/live_feed.py
+index 17ef9e0..3e46527 100644
+--- a/northline/live_feed.py
++++ b/northline/live_feed.py
+@@ -139,7 +139,7 @@ class LiveArbitrageFeed:
+                             continue
+                         market_categories = [
+                             str(market_metadata.get(str(mid), {}).get("category_slug", ""))
+-                            or ("crypto" if str(market_metadata.get(str(mid), {}).get("underlying", "")).upper() == "BNB" else "")
++                            or ("crypto" if str(market_metadata.get(str(mid), {}).get("underlying", "")).strip() else "")
+                             for mid in opportunity.get("market_ids", [])
+                         ]
+                         self._recent_opportunities[opportunity_id] = {
+diff --git a/northline/search.py b/northline/search.py
+index f7b9352..1bd619a 100644
+--- a/northline/search.py
++++ b/northline/search.py
+@@ -35,7 +35,7 @@ class SearchResult:
+     def diagnostics(self) -> dict[str, Any]:
+         return {
+             "markets_listed": self.listed_count,
+-            "eligible_bnb_markets": self.eligible_count,
++            "eligible_markets": self.eligible_count,
+             "markets_scanned": self.scanned_count,
+             "scan_offset": self.scan_offset,
+             "next_scan_offset": self.next_scan_offset,
+@@ -54,11 +54,12 @@ def search_opportunities(
+     page_size: int = 100,
+     markets_per_cycle: int = 100,
+     scan_offset: int = 0,
++    allowed_assets: tuple[str, ...] = ("*",),
+ ) -> SearchResult:
+     """Paginate the market directory and scan a rotating book slice.
+ 
+     The adapter keeps a short per-session universe cache; orderbooks are
+-    refreshed every cycle. Only explicit structured BNB metadata is accepted.
++    refreshed every cycle. Only explicitly structured asset metadata is accepted.
+     """
+     if market_limit <= 0 or page_size <= 0 or markets_per_cycle <= 0:
+         raise ValueError("market limits must be positive")
+@@ -74,7 +75,13 @@ def search_opportunities(
+         market.underlying or "unclassified"
+         for market in (from_market_payload(payload) for payload in listed)
+     )
+-    eligible = discover_markets(adapter, min_liquidity_usd=Decimal("0"), limit=market_limit, payloads=listed)
++    eligible = discover_markets(
++        adapter,
++        min_liquidity_usd=Decimal("0"),
++        limit=market_limit,
++        payloads=listed,
++        allowed_assets=allowed_assets,
++    )
+     discovery_elapsed_ms = (time.perf_counter() - discovery_started) * 1000
+     if not eligible:
+         return SearchResult(
+diff --git a/northline/ui.py b/northline/ui.py
+index 777de5a..9d4ccc5 100644
+--- a/northline/ui.py
++++ b/northline/ui.py
+@@ -85,6 +85,6 @@ def market_category(market: dict[str, Any]) -> str:
+         return "Sports"
+     if any(term in slug for term in ("crypto", "token", "digital-asset")):
+         return "Crypto"
+-    if str(market.get("underlying", "")).strip().upper() == "BNB":
++    if str(market.get("underlying", "")).strip():
+         return "Crypto"
+     return "Other"
+diff --git a/streamlit_app.py b/streamlit_app.py
+index 6cc2c82..1776e6e 100644
+--- a/streamlit_app.py
++++ b/streamlit_app.py
+@@ -1,6 +1,6 @@
+-"""Northline 2.0 — Multipage Streamlit entrypoint (paper-only BNB arbitrage monitor).
++"""Northline 2.0 — Multipage Streamlit entrypoint (paper-only Predict.fun market monitor).
+ 
+-Safety locks (see AGENTS.md): BNB-only, predict.fun-only, paper-only.
++Safety locks (see AGENTS.md): structured assets only, predict.fun-only, paper-only.
+ This module is a thin UI shell — all pricing, fee, and risk math lives in
+ the ``northline`` engine package and must use ``Decimal`` internally.
+ The ``float`` bankroll value below is a display-widget boundary only.
+@@ -103,7 +103,7 @@ REFRESH_MAP: dict[str, float] = {
+ SIMULATION_CACHE_TTL_S = 60
+ 
+ st.set_page_config(
+-    page_title="Northline — BNB Market Monitor",
++    page_title="Northline — Predict.fun Market Monitor",
+     page_icon=":material/analytics:",
+     layout="wide",
+ )
+@@ -334,13 +334,13 @@ if _auth_configured() and not _is_logged_in():
+ # ---------------------------------------------------------------------------
+ _PAGE_DEFS: list[tuple[str, str, str, str]] = [
+     ("app_pages/overview.py", "Overview", ":material/dashboard:",
+-     "Certified paper KPIs, trade PnL vs locked capital, and BNB market depth."),
++     "Paper KPIs, trade PnL vs locked capital, and structured-asset market depth."),
+     ("app_pages/live_trading.py", "Live trading & orderbook", ":material/candlestick_chart:",
+-     "Live Predict.fun BNB prices, dual YES/NO orderbook depth, and isolated paper dry-run previews."),
++     "Live Predict.fun structured-asset prices, dual YES/NO orderbook depth, and isolated paper dry-run previews."),
+     ("app_pages/opportunities.py", "Opportunities", ":material/bolt:",
+      "Executed paper arbitrage trades with right-side inspection drawer and ranked candidates."),
+     ("app_pages/markets.py", "Markets", ":material/storefront:",
+-     "Monitored Predict.fun BNB markets, order-book depth ladders, and canonical proofs."),
++     "Monitored Predict.fun markets with structured asset metadata, order-book depth ladders, and canonical proofs."),
+     ("app_pages/risk.py", "Risk", ":material/shield:",
+      "Paper bankroll, per-market exposure, and live circuit-breaker health."),
+     ("app_pages/audit_ledger.py", "Audit ledger", ":material/receipt_long:",
+@@ -371,7 +371,7 @@ with st.sidebar:
+     st.markdown("**Northline 2.0 control panel**")
+     st.markdown(
+         ":green-badge[:material/shield_lock: Paper-only] "
+-        ":blue-badge[:material/token: BNB only] "
++        ":blue-badge[:material/token: Structured assets] "
+         ":violet-badge[:material/verified: predict.fun]"
+     )
+     st.caption("All safety locks active. Zero private keys or live order submission.")
+@@ -385,7 +385,7 @@ with st.sidebar:
+             value=300,
+             step=50,
+             key="paper_bankroll",
+-            help="Simulated paper capital allocated across Predict.fun BNB opportunities.",
++            help="Simulated paper capital allocated across the configured Predict.fun asset scope.",
+         )
+         auto_refresh = st.segmented_control(
+             "Auto-refresh",
+@@ -393,7 +393,7 @@ with st.sidebar:
+             default="5s",
+             required=True,
+             key="auto_refresh",
+-            help="Refreshes the read-only market search. REST polling is rate-limited and rotates through BNB markets; no orders are sent.",
++            help="Refreshes the read-only market search. REST polling is rate-limited and rotates through eligible structured-asset markets; no orders are sent.",
+         )
+         st.button(
+             "Refresh data now",
+@@ -555,7 +555,7 @@ if auto_refresh in REFRESH_MAP and active_mode in {"Live Read-Only", "Live Dry R
+         scan_badge = ":green-badge[:material/search: Automated market search]"
+         st.caption(
+             f"{scan_badge} ({auto_refresh}) · {fs.get('ws_status', 'REST polling')} · "
+-            f"BNB markets: **{search.get('eligible_bnb_markets', 0)}** · "
++            f"Eligible markets: **{search.get('eligible_markets', 0)}** · "
+             f"Scanned: **{search.get('markets_scanned', fs.get('ws_ticks', 0))}** · "
+             f"Verified opportunities: **{fs.get('verified_relationships', 0)}** · "
+             f"Updated: `{fs.get('fetched_at_utc', '—')}`"
+@@ -599,7 +599,7 @@ else:
+     st.caption(
+         f"Active view: **{active_mode}** · **{filter_summary}** · "
+         f"Snapshot: `{_safe_summary(snapshot).get('fetched_at_utc', '—')}` · "
+-        f"Locked scope: `BNB` on `predict.fun` (`paper_only=True`)"
++        f"Scope: structured assets on `predict.fun` (`paper_only=True`)"
+     )
+ 
+ summary = _safe_summary(snapshot)

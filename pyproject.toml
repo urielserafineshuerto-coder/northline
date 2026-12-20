@@ -5,20 +5,20 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "northline"
 version = "2.0.0"
-description = "Northline 2.0 — Event-driven, depth-aware, paper-only BNB arbitrage engine for Predict.fun"
+description = "Northline Market Hunter — read-only Predict.fun market-quality scanner"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
     "requests>=2.31",
-    "websockets>=12.0",
     "tomli>=2.0; python_version < '3.11'",
-    "uvloop>=0.19; sys_platform != 'win32'",
 ]
 
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0",
-    "hypothesis>=6.100",
+]
+predict-fun-sdk = [
+    "predict-sdk>=0.1.8,<0.2",
 ]
 dashboard = [
     "streamlit[auth]>=1.68.0",

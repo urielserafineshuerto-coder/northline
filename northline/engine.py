@@ -1,4 +1,4 @@
-"""Event-driven architecture & concurrency (asyncio, coalescing)."""
+"""Market-quality engine for non-directional opportunity discovery."""
 
 from __future__ import annotations
 
@@ -9,136 +9,131 @@ from decimal import Decimal
 from typing import Any
 
 from northline.canonical import CanonicalMarket
+from northline.market_quality import MarketQualitySignal, build_market_quality_signal
 from northline.orderbook import OrderBook, validate_book
-from northline.ranking import Opportunity, rank
-from northline.strategies import STRATEGIES
-from northline.strategies.e_integrity import IntegrityAlert
+from northline.integrity import IntegrityAlert, scan_integrity
 
 
 @dataclass
 class EngineResult:
-    opportunities: list[Opportunity]
+    signals: list[MarketQualitySignal]
     alerts: list[Any] = field(default_factory=list)
 
 
 class Engine:
-    """Runs strategies over a snapshot of books (one scan cycle)."""
+    """Scores fresh, valid books by spread, two-sided depth, and freshness."""
 
     def __init__(
         self,
         *,
-        fee_bps: Decimal = Decimal("100"),
-        min_edge_bps: Decimal = Decimal("100"),
-        quantity: Decimal = Decimal("10"),
-        worker_count: int = 4,
-        max_queue_size: int = 4096,
         max_staleness_ms: float = 2500.0,
-        min_guaranteed_profit: Decimal = Decimal("0.05"),
-        slippage_buffer_bps: Decimal = Decimal("10"),
-        safety_buffer: Decimal = Decimal("0.02"),
+        depth_levels: int = 3,
+        target_depth_usd: Decimal = Decimal("100"),
+        target_spread: Decimal = Decimal("0.10"),
+        max_spread: Decimal | None = None,
+        min_balanced_depth_usd: Decimal | None = None,
     ) -> None:
-        min_edge_bps = Decimal(str(min_edge_bps))
-        min_guaranteed_profit = Decimal(str(min_guaranteed_profit))
-        if not min_edge_bps.is_finite() or min_edge_bps < Decimal("100"):
-            raise ValueError("min_edge_bps must be at least 100 (1% net guaranteed ROI)")
-        if not min_guaranteed_profit.is_finite() or min_guaranteed_profit < Decimal("0"):
-            raise ValueError("min_guaranteed_profit must be a finite non-negative Decimal")
-        self.fee_bps = fee_bps
-        self.min_edge_bps = min_edge_bps
-        self.quantity = quantity
-        self.worker_count = worker_count
-        self.max_queue_size = max_queue_size
+        max_age = Decimal(str(max_staleness_ms))
+        target_depth = Decimal(str(target_depth_usd))
+        spread_target = Decimal(str(target_spread))
+        if not max_age.is_finite() or max_age <= 0:
+            raise ValueError("max_staleness_ms must be finite and positive")
+        if depth_levels <= 0 or not target_depth.is_finite() or target_depth <= 0:
+            raise ValueError("depth_levels and target_depth_usd must be positive")
+        if not spread_target.is_finite() or spread_target <= 0:
+            raise ValueError("target_spread must be finite and positive")
+        spread_limit = Decimal(str(max_spread)) if max_spread is not None else spread_target
+        depth_floor = (
+            Decimal(str(min_balanced_depth_usd))
+            if min_balanced_depth_usd is not None
+            else target_depth
+        )
+        if not spread_limit.is_finite() or spread_limit <= 0:
+            raise ValueError("max_spread must be finite and positive")
+        if not depth_floor.is_finite() or depth_floor <= 0:
+            raise ValueError("min_balanced_depth_usd must be finite and positive")
         self.max_staleness_ms = max_staleness_ms
-        self.min_guaranteed_profit = min_guaranteed_profit
-        self.slippage_buffer_bps = slippage_buffer_bps
-        self.safety_buffer = safety_buffer
+        self.depth_levels = depth_levels
+        self.target_depth_usd = target_depth
+        self.target_spread = spread_target
+        self.max_spread = spread_limit
+        self.min_balanced_depth_usd = depth_floor
 
     def scan_once(
         self,
         books: dict[int, OrderBook],
         markets: dict[int, CanonicalMarket] | None = None,
-        strategies: list[str] | None = None,
     ) -> EngineResult:
-        selected = list(STRATEGIES) if strategies is None else list(strategies)
-        market_fee_bps = {
-            mid: market.fee_rate_bps
-            for mid, market in (markets or {}).items()
-            if market.fee_rate_bps is not None
-        }
-        opps: list[Opportunity] = []
-        alerts: list[Any] = []
+        """Build non-directional quality signals from the provided snapshots."""
         now_ms = int(time.time() * 1000)
-        if markets is not None:
-            for mid in books:
-                market = markets.get(mid)
-                if market is not None and market.fee_rate_bps is None:
-                    alerts.append(IntegrityAlert(
-                        mid,
-                        "fee_unknown",
-                        "Predict.fun feeRateBps missing or invalid; no sure-profit result will be reported",
-                    ))
-        if "E" in selected and "E" in STRATEGIES:
-            alerts.extend(STRATEGIES["E"](books, now_ms=now_ms, max_staleness_ms=self.max_staleness_ms))
-        valid_books: dict[int, OrderBook] = {}
-        for mid, book in books.items():
+        alerts: list[Any] = []
+        signals: list[MarketQualitySignal] = []
+        # Keep integrity alerts visible, but these do not generate trade candidates.
+        alerts.extend(scan_integrity(
+            books,
+            now_ms=now_ms,
+            max_staleness_ms=self.max_staleness_ms,
+        ))
+
+        for market_id, book in books.items():
+            market = (markets or {}).get(market_id)
+            if market is None:
+                alerts.append(IntegrityAlert(
+                    market_id,
+                    "market_unknown",
+                    "Structured market metadata missing; quality signal omitted",
+                ))
+                continue
+            if market.market_id != market_id or market.market_id <= 0:
+                alerts.append(IntegrityAlert(
+                    market_id,
+                    "market_id_mismatch",
+                    "Book ID does not match canonical market metadata",
+                ))
+                continue
+            if not market.underlying.strip():
+                alerts.append(IntegrityAlert(
+                    market_id,
+                    "asset_unclassified",
+                    "No structured underlying asset; market quality signal omitted",
+                ))
+                continue
             try:
                 validate_book(book)
-                freshness_ms = book.received_at_ms or book.timestamp_ms
-                if not freshness_ms or abs(now_ms - freshness_ms) > self.max_staleness_ms:
+                if book.timestamp_ms <= 0 or abs(now_ms - book.timestamp_ms) > self.max_staleness_ms:
                     continue
-                valid_books[mid] = book
-            except (ValueError, ArithmeticError):
-                # Integrity alerts are surfaced by Strategy E; invalid books
-                # are never passed to an opportunity-generating strategy.
-                continue
-        for name in selected:
-            fn = STRATEGIES.get(name)
-            if fn is None or name == "E":
-                continue
-            if name in ("C", "D"):
-                opps.extend(fn(
-                    valid_books, markets=markets, quantity=self.quantity,
-                    fee_bps=self.fee_bps, min_edge_bps=self.min_edge_bps,
-                    slippage_buffer_bps=self.slippage_buffer_bps,
-                    safety_buffer=self.safety_buffer,
-                    market_fee_bps=market_fee_bps,
-                    max_staleness_ms=self.max_staleness_ms,
+                signals.append(build_market_quality_signal(
+                    market,
+                    book,
                     now_ms=now_ms,
+                    max_staleness_ms=self.max_staleness_ms,
+                    depth_levels=self.depth_levels,
+                    target_depth_usd=self.target_depth_usd,
+                    target_spread=self.target_spread,
+                    max_spread=self.max_spread,
+                    min_balanced_depth_usd=self.min_balanced_depth_usd,
                 ))
-            else:
-                opps.extend(fn(
-                    valid_books,
-                    quantity=self.quantity,
-                    fee_bps=self.fee_bps,
-                    min_edge_bps=self.min_edge_bps,
-                    slippage_buffer_bps=self.slippage_buffer_bps,
-                    safety_buffer=self.safety_buffer,
-                    market_fee_bps=market_fee_bps,
-                ))
-        opps = [
-            opportunity for opportunity in opps
-            if opportunity.verified
-            and opportunity.settlement_confidence == Decimal("1.0")
-            and opportunity.guaranteed_profit >= self.min_guaranteed_profit
-            and opportunity.net_edge_bps >= self.min_edge_bps
-            and (
-                markets is None
-                or all(
-                    mid in markets and markets[mid].fee_rate_bps is not None
-                    for mid in opportunity.market_ids
-                )
+            except (ValueError, ArithmeticError) as exc:
+                alerts.append(IntegrityAlert(market_id, "invalid_book", str(exc)))
+
+        signals.sort(
+            key=lambda signal: (
+                -signal.quality_score,
+                signal.spread if signal.spread is not None else Decimal("Infinity"),
+                -signal.balanced_depth_usd,
+                signal.book_age_ms,
+                signal.market_id,
             )
-        ]
-        return EngineResult(opportunities=rank(opps), alerts=alerts)
+        )
+        return EngineResult(signals=signals, alerts=alerts)
 
     async def scan_async(
         self,
         books: dict[int, OrderBook],
         markets: dict[int, CanonicalMarket] | None = None,
-        strategies: list[str] | None = None,
     ) -> EngineResult:
-        """Async wrapper: coalesces stale ticks (latest-wins per market)."""
-        return self.scan_once(books, markets, strategies)
+        """Run quality scoring off the event loop."""
+        return await asyncio.to_thread(self.scan_once, books, markets)
 
 
 async def run_engine_async(

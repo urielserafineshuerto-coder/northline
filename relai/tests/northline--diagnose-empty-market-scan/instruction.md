@@ -1,0 +1,1 @@
+When Predict.fun returns open markets but none match the BNB-only scan filter, the market monitor needs a useful diagnostic instead of an unexplained empty scan. Report counts derived from documented camelCase structured price-feed metadata, without treating title text as asset evidence or changing the BNB-only policy.

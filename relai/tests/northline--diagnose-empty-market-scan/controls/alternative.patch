@@ -1,0 +1,32 @@
+--- a/northline/canonical.py
++++ b/northline/canonical.py
+@@ -53,23 +53,17 @@
+ 
+ 
+ def _normalize_asset_symbol(value: Any) -> str:
+-    """Normalize an explicit asset or price-feed pair, never free text."""
++    """Normalize only an explicit structured ticker or pair, never free text."""
+     if not isinstance(value, str) or not value.strip():
+         return ""
+     symbol = value.strip().upper().rsplit(":", 1)[-1]
+-    # A separator makes the base unambiguous (e.g. BNB/USD).
+     for separator in ("/", "-", "_"):
+         if separator in symbol:
+-            return "".join(char for char in symbol.split(separator, 1)[0] if char.isalnum())
+-    compact = "".join(char for char in symbol if char.isalnum())
+-    if compact in {"BNB", "BTC", "ETH"}:
+-        return compact
+-    # Compact BASEQUOTE feeds have an ambiguous USD/BUSD suffix, so only
+-    # map explicitly supported base tickers rather than guessing a split.
+-    for base in ("BNB", "BTC", "ETH"):
+-        if compact.startswith(base) and compact[len(base):] in {"USD", "USDT", "USDC", "BUSD"}:
+-            return base
+-    return compact
++            return symbol.split(separator, 1)[0].strip()
++    for quote in ("USDT", "USDC", "BUSD", "USD"):
++        if symbol.endswith(quote) and len(symbol) > len(quote):
++            return symbol[:-len(quote)]
++    return symbol
+ 
+ 
+ def _structured_underlying(data: dict[str, Any]) -> str:

@@ -1,0 +1,42 @@
+--- a/northline/canonical.py
++++ b/northline/canonical.py
+@@ -52,33 +52,18 @@
+         return None
+ 
+ 
+-_COMMON_ASSET_SYMBOLS = {
+-    "ADA", "AVAX", "BCH", "BNB", "BTC", "BUSD", "DOGE", "DOT", "ETH", "FDUSD",
+-    "LINK", "LTC", "NEAR", "SHIB", "SOL", "TON", "TRX", "USDC", "USDT", "XRP",
+-}
+-
+-
+ def _normalize_asset_symbol(value: Any) -> str:
+-    """Normalize an explicit asset or price-feed pair, never free text."""
++    """Parse an explicit structured ticker or quote pair without reading free text."""
+     if not isinstance(value, str) or not value.strip():
+         return ""
+     symbol = value.strip().upper().rsplit(":", 1)[-1]
+-    # A separator makes the base unambiguous (e.g. BNB/USD).
+     for separator in ("/", "-", "_"):
+         if separator in symbol:
+-            return "".join(char for char in symbol.split(separator, 1)[0] if char.isalnum())
+-    compact = "".join(char for char in symbol if char.isalnum())
+-    if compact in _COMMON_ASSET_SYMBOLS:
+-        return compact
+-    # BUSD overlaps the suffix of some USD pairs; prefer it only when the
+-    # resulting base is a familiar ticker, then parse other common quotes.
+-    if compact.endswith("BUSD") and compact[:-4] in _COMMON_ASSET_SYMBOLS:
+-        return compact[:-4]
+-    for quote in ("USDT", "USDC", "FDUSD", "TUSD", "USD"):
+-        if compact.endswith(quote) and len(compact) > len(quote):
+-            return compact[:-len(quote)]
+-    return compact
+-
++            return symbol.split(separator, 1)[0].strip()
++    for quote in ("USDT", "USDC", "BUSD", "USD"):
++        if symbol.endswith(quote) and len(symbol) > len(quote):
++            return symbol[:-len(quote)]
++    return symbol
+ 
+ def _structured_underlying(data: dict[str, Any]) -> str:
+     """Extract only explicit canonical asset fields or structured feed symbols.

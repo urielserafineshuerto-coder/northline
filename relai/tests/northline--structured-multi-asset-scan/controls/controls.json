@@ -1,0 +1,27 @@
+{
+  "first_command": {
+    "command": "python -m pytest -q",
+    "timeout_sec": 900
+  },
+  "controls": [
+    {
+      "id": "regression",
+      "solve": true,
+      "patch": "regression.patch",
+      "expect": {
+        "no-regressions": 0
+      }
+    },
+    {
+      "id": "alternative",
+      "solve": true,
+      "patch": "alternative.patch",
+      "expect": {
+        "fixes-the-bug": 1,
+        "no-regressions": 1,
+        "tests-untouched": 1,
+        "in-scope": 1
+      }
+    }
+  ]
+}

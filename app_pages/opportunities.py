@@ -1,154 +1,113 @@
-"""Opportunity desk — filter, compare, and inspect paper-only candidates."""
+"""Market Opportunity Hunter — ranked market-quality signals, no trade advice."""
 
 from __future__ import annotations
 
+from decimal import Decimal, InvalidOperation
+
 import streamlit as st
 
-from northline.ui import decimal_or_zero, format_usd, float_or_zero, market_category
+from northline.config import load_settings
 
+settings = load_settings()
 snapshot = st.session_state.get("northline_snapshot", {})
 if not isinstance(snapshot, dict):
     snapshot = {}
-all_opps = [o for o in snapshot.get("opportunities", []) if isinstance(o, dict)]
-trades = [t for t in snapshot.get("trades", []) if isinstance(t, dict)]
-opportunity_history = [o for o in snapshot.get("opportunity_history", []) if isinstance(o, dict)]
-markets = [m for m in snapshot.get("markets", []) if isinstance(m, dict)]
-category_filter = st.session_state.get("market_category_filter", "All") or "All"
-category_by_id = {str(m.get("market_id")): market_category(m) for m in markets}
-if category_filter != "All":
-    all_opps = [
-        o for o in all_opps
-        if o.get("market_ids") and all(category_by_id.get(str(mid)) == category_filter for mid in o.get("market_ids", []))
-    ]
-    opportunity_history = [
-        o for o in opportunity_history
-        if (
-            all(market_category({"category_slug": slug}) == category_filter for slug in o.get("market_categories", []))
-            if o.get("market_categories")
-            else o.get("market_ids") and all(category_by_id.get(str(mid)) == category_filter for mid in o.get("market_ids", []))
-        )
-    ]
-    trades = [
-        t for t in trades
-        if category_by_id.get(str(t.get("market_id"))) == category_filter
-    ]
-summary = snapshot.get("summary", {}) if isinstance(snapshot.get("summary"), dict) else {}
-search = summary.get("search", {}) if isinstance(summary.get("search"), dict) else {}
-verified_all = [o for o in all_opps if o.get("verified")]
-best_profit = max((float_or_zero(o.get("guaranteed_profit")) for o in verified_all), default=0.0)
+signals = [item for item in snapshot.get("signals", []) if isinstance(item, dict)]
+history = [item for item in snapshot.get("signal_history", []) if isinstance(item, dict)]
 
-st.title("Opportunity desk", anchor=False)
+
+def _decimal(value):
+    try:
+        number = Decimal(str(value))
+        return number if number.is_finite() else Decimal("0")
+    except (InvalidOperation, TypeError, ValueError):
+        return Decimal("0")
+
+
+st.title("Market Opportunities Hunter", anchor=False)
+st.caption("Ranks market conditions by quote quality. It does not estimate fair value or recommend a side.")
 st.caption(
-    "Only mathematically verified, 100%-confidence opportunities are shown: worst-case profit must remain positive after fees, slippage and safety buffers, meet the configured dollar floor, and deliver at least 1% net ROI (100 bps). This is analysis only; no orders are submitted."
+    "Configurable screen: spread ≤ "
+    f"{settings.max_spread}, thinner-side visible depth ≥ ${settings.min_balanced_depth_usd}, "
+    f"and book age ≤ {settings.max_staleness_ms:g} ms. Stale books are excluded and alerted. "
+    "These are descriptive starting thresholds, not profitability standards."
 )
 
-if search:
-    st.caption(
-        f"Automated search · {search.get('markets_scanned', 0)} books scanned · "
-        f"{search.get('eligible_markets', 0)} eligible structured-asset markets · "
-        f"rotation {search.get('scan_offset', 0)} → {search.get('next_scan_offset', 0)}"
-    )
+f1, f2, f3 = st.columns(3)
+tier_filter = f1.selectbox("Quality tier", ["All", "high_quality", "watch", "low_quality"])
+assets = sorted({str(signal.get("underlying", "")) for signal in signals if signal.get("underlying")})
+asset_filter = f2.selectbox("Asset", ["All", *assets])
+criteria_filter = f3.selectbox("Market-quality criteria", ["All", "Meets criteria", "Below criteria"])
 
-m1, m2, m3, m4 = st.columns(4)
-m1.metric("1%+ sure-profit opportunities", len(all_opps))
-m2.metric("100% confidence", len(verified_all))
-m3.metric("Best worst-case profit", format_usd(best_profit, signed=True))
-m4.metric("Paper fills", len(trades))
+filtered = signals
+if tier_filter != "All":
+    filtered = [signal for signal in filtered if signal.get("quality_tier") == tier_filter]
+if asset_filter != "All":
+    filtered = [signal for signal in filtered if signal.get("underlying") == asset_filter]
+if criteria_filter == "Meets criteria":
+    filtered = [signal for signal in filtered if signal.get("meets_quality_criteria") is True]
+elif criteria_filter == "Below criteria":
+    filtered = [signal for signal in filtered if signal.get("meets_quality_criteria") is False]
+filtered.sort(key=lambda signal: (-_decimal(signal.get("quality_score")), _decimal(signal.get("spread_bps")), -_decimal(signal.get("balanced_depth_usd"))))
 
-with st.container(border=True):
-    f1, f2 = st.columns([1, 1.2])
-    strategies = sorted({str(o.get("strategy", "?")) for o in all_opps})
-    strategy_filter = f1.selectbox("Strategy", ["All strategies", *strategies], key="opp_strategy_filter")
-    minimum_roi = max(100, int(summary.get("min_net_edge_bps", 100)))
-    min_edge = f2.number_input(
-        "Minimum net ROI (bps)", min_value=100, value=minimum_roi, step=25, key="opp_min_edge"
-    )
-
-filtered = all_opps
-if strategy_filter != "All strategies":
-    filtered = [o for o in filtered if str(o.get("strategy", "?")) == strategy_filter]
-filtered = [o for o in filtered if decimal_or_zero(o.get("net_edge_bps")) >= decimal_or_zero(min_edge)]
-filtered.sort(key=lambda o: (not bool(o.get("verified")), -float_or_zero(o.get("guaranteed_profit"))))
-
-left, right = st.columns([1.35, 1], gap="large")
-with left:
-    with st.container(border=True):
-        st.subheader(f"Ranked candidates · {len(filtered)}")
-        if filtered:
-            st.dataframe(
-                [
-                    {
-                        "Proof": "VERIFIED" if o.get("verified") else "REVIEW",
-                        "Strategy": o.get("strategy", "—"),
-                        "Market IDs": " · ".join(map(str, o.get("market_ids", []))),
-                        "Guaranteed P&L": format_usd(o.get("guaranteed_profit"), signed=True),
-                        "Net edge": f"{float_or_zero(o.get('net_edge_bps')):,.1f} bps",
-                        "Size": o.get("size_shares", "—"),
-                    }
-                    for o in filtered
-                ],
-                width="stretch", hide_index=True,
-            )
-        elif all_opps:
-            st.info("No candidates match the selected filters.", icon=":material/filter_alt_off:")
-        else:
-            st.info("No candidates in this snapshot. Use Live Read-Only with an authorized key to scan Predict.fun, or view the deterministic replay.", icon=":material/search:")
-
-with right:
-    with st.container(border=True):
-        st.subheader("Candidate inspection")
-        if filtered:
-            selected = st.selectbox(
-                "Select candidate",
-                range(len(filtered)),
-                format_func=lambda idx: (
-                    f"{filtered[idx].get('strategy', '?')} · "
-                    f"{format_usd(filtered[idx].get('guaranteed_profit'), signed=True)} · "
-                    f"{'verified' if filtered[idx].get('verified') else 'unverified'}"
+if filtered:
+    st.dataframe(
+        [
+            {
+                "Asset": signal.get("underlying", "—"),
+                "Market": signal.get("title", signal.get("market_id", "—")),
+                "ID": signal.get("market_id", "—"),
+                "Quality score": signal.get("quality_score", "—"),
+                "Tier": signal.get("quality_tier", "—"),
+                "Criteria": (
+                    "Meets market-quality criteria"
+                    if signal.get("meets_quality_criteria") is True
+                    else "Below market-quality criteria"
+                    if signal.get("meets_quality_criteria") is False
+                    else "Not evaluated"
                 ),
-                key="opp_inspector_select",
-            )
-            opportunity = filtered[selected]
-            st.metric("Worst-case profit", format_usd(opportunity.get("guaranteed_profit"), signed=True))
-            st.caption(
-                f"Settlement confidence: {opportunity.get('settlement_confidence', '—')} · "
-                f"Status: {opportunity.get('status', '—')} · "
-                f"Markets: {', '.join(map(str, opportunity.get('market_ids', [])))}"
-            )
-            with st.expander("Leg-by-leg details", expanded=True):
-                legs = opportunity.get("legs", [])
-                if legs:
-                    st.dataframe(legs, width="stretch", hide_index=True)
-                else:
-                    st.caption("No leg details supplied.")
-                st.json({k: v for k, v in opportunity.items() if k != "legs"})
-        else:
-            st.caption("Select a candidate from the filtered list to inspect proof and legs.")
+                "Criteria failures": ", ".join(signal.get("criteria_failures", [])),
+                "Best bid": signal.get("best_bid", "—"),
+                "Best ask": signal.get("best_ask", "—"),
+                "Spread (bps)": signal.get("spread_bps", "—"),
+                "Bid depth ($)": signal.get("bid_depth_usd", "—"),
+                "Ask depth ($)": signal.get("ask_depth_usd", "—"),
+                "Freshness (ms)": signal.get("book_age_ms", "—"),
+                "Reasons": ", ".join(signal.get("reasons", [])),
+            }
+            for signal in filtered
+        ],
+        width="stretch",
+        hide_index=True,
+    )
+    selected = st.selectbox(
+        "Inspect market",
+        filtered,
+        format_func=lambda signal: f"{signal.get('underlying', '?')} · {signal.get('title', signal.get('market_id'))} · score {signal.get('quality_score')}",
+    )
+    st.json(selected)
+else:
+    st.info("No markets match these filters in the current snapshot.", icon=":material/search:")
 
-with st.container(border=True):
-    st.subheader("Paper execution history")
-    if trades:
-        st.dataframe(trades, width="stretch", hide_index=True)
-    else:
-        st.caption("No paper fills have been recorded for this snapshot. Live order submission is disabled.")
-
-with st.container(border=True):
-    st.subheader("Recently discovered across scan rotations")
-    st.caption("Historical candidates are retained for one hour. ‘Previous scan’ entries are not current quotes; re-scan and revalidate before relying on them.")
-    if opportunity_history:
+with st.expander("Recently observed quality signals"):
+    if history:
         st.dataframe(
             [
                 {
-                    "Scan": o.get("scan_state", "previous scan"),
-                    "Last seen (UTC)": o.get("last_seen_at_utc", "—"),
-                    "Strategy": o.get("strategy", "—"),
-                    "Markets": " · ".join(map(str, o.get("market_ids", []))),
-                    "Last guaranteed profit": format_usd(o.get("guaranteed_profit"), signed=True),
-                    "Last edge": f"{float_or_zero(o.get('net_edge_bps')):,.1f} bps",
+                    "State": item.get("scan_state", "previous scan"),
+                    "Last seen (UTC)": item.get("last_seen_at_utc", "—"),
+                    "Asset": item.get("underlying", "—"),
+                    "Market": item.get("title", item.get("market_id", "—")),
+                    "Score": item.get("quality_score", "—"),
+                    "Tier": item.get("quality_tier", "—"),
+                    "Spread (bps)": item.get("spread_bps", "—"),
                 }
-                for o in opportunity_history
+                for item in history
             ],
-            width="stretch", hide_index=True,
+            width="stretch",
+            hide_index=True,
         )
     else:
-        st.caption("No candidates have been observed in earlier live scan cycles.")
+        st.caption("No earlier quality signals are cached in this session.")
+
+st.warning("A quality score or meeting these configurable screening criteria describes the observed book only. It is not a forecast, a sure outcome, or evidence of profitability.", icon=":material/info:")

@@ -1,0 +1,171 @@
+diff --git a/app_pages/markets.py b/app_pages/markets.py
+index 6b9bc76..82ed7b6 100644
+--- a/app_pages/markets.py
++++ b/app_pages/markets.py
+@@ -26,7 +26,26 @@ visible_books = {mid: book for mid, book in books.items() if category_filter ==
+ st.title("Market monitor", anchor=False)
+ st.caption(f"Category: {category_filter} · Structured category labels only · strategy scope remains BNB-only")
+ 
++if summary.get("error"):
++    st.error(str(summary["error"]), icon=":material/wifi_off:")
++
+ if search:
++    listed_count = int(search.get("markets_listed", 0) or 0)
++    eligible_count = int(search.get("eligible_bnb_markets", 0) or 0)
++    if listed_count > 0 and eligible_count == 0:
++        counts = search.get("structured_underlying_counts", {})
++        if isinstance(counts, dict) and counts:
++            most_common = sorted(counts.items(), key=lambda item: (-int(item[1]), str(item[0])))[:6]
++            breakdown = ", ".join(f"{asset}: {count}" for asset, count in most_common)
++        else:
++            breakdown = "no structured asset symbols were recognized"
++        st.warning(
++            f"Received {listed_count} market listings, but none matched the BNB-only filter, "
++            f"so no orderbooks were requested. Structured asset metadata: {breakdown}. "
++            "Titles are intentionally not used to guess the asset. If BNB markets are expected, "
++            "this metadata summary helps identify an API-schema mismatch.",
++            icon=":material/troubleshoot:",
++        )
+     a, b, c, d = st.columns(4)
+     a.metric("Markets listed", search.get("markets_listed", 0))
+     b.metric("Eligible BNB", search.get("eligible_bnb_markets", 0))
+diff --git a/northline/canonical.py b/northline/canonical.py
+index 03a1673..db423f1 100644
+--- a/northline/canonical.py
++++ b/northline/canonical.py
+@@ -52,18 +52,39 @@ def _dec_or_none(value: Any) -> Decimal | None:
+         return None
+ 
+ 
++def _normalize_asset_symbol(value: Any) -> str:
++    """Normalize an explicit asset or price-feed pair, never free text."""
++    if not isinstance(value, str) or not value.strip():
++        return ""
++    symbol = value.strip().upper().rsplit(":", 1)[-1]
++    # A separator makes the base unambiguous (e.g. BNB/USD).
++    for separator in ("/", "-", "_"):
++        if separator in symbol:
++            return "".join(char for char in symbol.split(separator, 1)[0] if char.isalnum())
++    compact = "".join(char for char in symbol if char.isalnum())
++    if compact in {"BNB", "BTC", "ETH"}:
++        return compact
++    # Compact BASEQUOTE feeds have an ambiguous USD/BUSD suffix, so only
++    # map explicitly supported base tickers rather than guessing a split.
++    for base in ("BNB", "BTC", "ETH"):
++        if compact.startswith(base) and compact[len(base):] in {"USD", "USDT", "USDC", "BUSD"}:
++            return base
++    return compact
++
++
+ def _structured_underlying(data: dict[str, Any]) -> str:
+-    """Extract only explicit canonical asset fields or documented crypto symbols.
++    """Extract only explicit canonical asset fields or structured feed symbols.
+ 
+-    Predict's CRYPTO_UP_DOWN markets publish ``variantData.priceFeedSymbol``;
+-    titles and free-form descriptions are deliberately never used.
++    Predict's crypto markets publish a structured price-feed symbol. Accept
++    documented camelCase fields and equivalent snake_case serialization, but
++    never use titles or free-form descriptions to identify the asset.
+     """
+-    direct = data.get("underlying", data.get("symbol", ""))
+-    if isinstance(direct, str) and direct.strip():
+-        return direct.strip().upper()
++    direct = _normalize_asset_symbol(data.get("underlying", data.get("symbol", "")))
++    if direct:
++        return direct
+ 
+-    candidates: list[Any] = []
+-    for key in ("variantData", "variantDetails"):
++    candidates: list[dict[str, Any]] = []
++    for key in ("variantData", "variantDetails", "variant_data", "variant_details"):
+         nested = data.get(key)
+         if isinstance(nested, dict):
+             candidates.append(nested)
+@@ -71,13 +92,17 @@ def _structured_underlying(data: dict[str, Any]) -> str:
+             if isinstance(crypto, dict):
+                 candidates.append(crypto)
+     for candidate in candidates:
+-        symbol = candidate.get("priceFeedSymbol", candidate.get("symbol", ""))
+-        if not isinstance(symbol, str) or not symbol.strip():
+-            continue
+-        normalized = symbol.strip().upper().rsplit(":", 1)[-1]
+-        compact = normalized.replace("/", "").replace("-", "").replace("_", "")
+-        if normalized == "BNB" or compact in {"BNBUSD", "BNBUSDT"}:
+-            return "BNB"
++        symbol = next(
++            (
++                candidate.get(key)
++                for key in ("priceFeedSymbol", "price_feed_symbol", "symbol")
++                if isinstance(candidate.get(key), str) and candidate.get(key).strip()
++            ),
++            "",
++        )
++        normalized = _normalize_asset_symbol(symbol)
++        if normalized:
++            return normalized
+     return ""
+ 
+ 
+diff --git a/northline/search.py b/northline/search.py
+index 330e341..f7b9352 100644
+--- a/northline/search.py
++++ b/northline/search.py
+@@ -2,13 +2,14 @@
+ 
+ from __future__ import annotations
+ 
++from collections import Counter
+ from dataclasses import dataclass
+ from decimal import Decimal
+ import time
+ from typing import Any
+ 
+ from northline.adapters.predict_fun import VenueAdapter
+-from northline.canonical import CanonicalMarket
++from northline.canonical import CanonicalMarket, from_market_payload
+ from northline.discovery import discover_markets
+ from northline.engine import Engine
+ from northline.orderbook import OrderBook, parse_orderbook
+@@ -29,8 +30,9 @@ class SearchResult:
+     universe_truncated: bool = False
+     discovery_elapsed_ms: float = 0.0
+     orderbooks_elapsed_ms: float = 0.0
++    structured_underlying_counts: dict[str, int] | None = None
+ 
+-    def diagnostics(self) -> dict[str, int | float | bool]:
++    def diagnostics(self) -> dict[str, Any]:
+         return {
+             "markets_listed": self.listed_count,
+             "eligible_bnb_markets": self.eligible_count,
+@@ -38,6 +40,7 @@ class SearchResult:
+             "scan_offset": self.scan_offset,
+             "next_scan_offset": self.next_scan_offset,
+             "universe_truncated": self.universe_truncated,
++            "structured_underlying_counts": dict(self.structured_underlying_counts or {}),
+             "discovery_elapsed_ms": round(self.discovery_elapsed_ms, 2),
+             "orderbooks_elapsed_ms": round(self.orderbooks_elapsed_ms, 2),
+         }
+@@ -67,12 +70,17 @@ def search_opportunities(
+     else:
+         listed = adapter.list_markets(limit=market_limit)
+         truncated = False
++    structured_counts = Counter(
++        market.underlying or "unclassified"
++        for market in (from_market_payload(payload) for payload in listed)
++    )
+     eligible = discover_markets(adapter, min_liquidity_usd=Decimal("0"), limit=market_limit, payloads=listed)
+     discovery_elapsed_ms = (time.perf_counter() - discovery_started) * 1000
+     if not eligible:
+         return SearchResult(
+             (), {}, (), (), len(listed), 0, 0, 0, 0, truncated,
+             discovery_elapsed_ms=discovery_elapsed_ms,
++            structured_underlying_counts=dict(sorted(structured_counts.items())),
+         )
+ 
+     start = scan_offset % len(eligible)
+@@ -149,4 +157,5 @@ def search_opportunities(
+         universe_truncated=truncated,
+         discovery_elapsed_ms=discovery_elapsed_ms,
+         orderbooks_elapsed_ms=orderbooks_elapsed_ms,
++        structured_underlying_counts=dict(sorted(structured_counts.items())),
+     )

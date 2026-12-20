@@ -16,8 +16,17 @@ from urllib.parse import urlparse
 import requests
 from requests.adapters import HTTPAdapter
 
-_ALLOWED_API_HOSTS = {"api.predict.fun", "api-testnet.predict.fun", "testnet-api.predict.fun"}
+_TESTNET_API_HOSTS = frozenset({"api-testnet.predict.fun", "testnet-api.predict.fun"})
+_ALLOWED_API_HOSTS = {"api.predict.fun", *_TESTNET_API_HOSTS}
 _RETRYABLE_STATUS = {429, 500, 502, 503, 504}
+MAX_MARKETS_PER_DISCOVERY = 10_000
+MAX_MARKET_PAGE_SIZE = 100
+MAX_ORDERBOOK_BATCH_SIZE = 100
+
+
+def is_testnet_api_url(url: str) -> bool:
+    """Return whether an allowlisted REST URL targets a Testnet API host."""
+    return urlparse(url).hostname in _TESTNET_API_HOSTS
 
 
 def _validate_api_url(url: str) -> str:
@@ -59,6 +68,8 @@ def sanitize_api_key(value: Any) -> str:
 class VenueAdapter:
     """Read-only venue interface."""
 
+    supports_concurrent_orderbook_batches = False
+
     def list_markets(self, limit: int = 100, offset: int = 0) -> list[dict[str, Any]]:
         raise NotImplementedError
 
@@ -70,6 +81,8 @@ class VenueAdapter:
 
 
 class PredictFunReadOnlyAdapter(VenueAdapter):
+    supports_concurrent_orderbook_batches = True
+
     def __init__(
         self,
         rest_base_url: str = "https://api.predict.fun",
@@ -87,7 +100,7 @@ class PredictFunReadOnlyAdapter(VenueAdapter):
         )
         # Predict documents Testnet REST as keyless; never forward a Mainnet
         # session/environment key to Testnet, where it may be rejected.
-        self.api_key = "" if urlparse(self.rest_base_url).hostname == "api-testnet.predict.fun" else configured_key
+        self.api_key = "" if is_testnet_api_url(self.rest_base_url) else configured_key
         self.markets_path = _validate_api_path(markets_path)
         self.orderbook_path_template = _validate_api_path(orderbook_path_template)
         if timeout_s <= 0 or not 0 <= retry_attempts <= 5:
@@ -102,6 +115,8 @@ class PredictFunReadOnlyAdapter(VenueAdapter):
         # Keep-alive/pooling removes repeated TLS handshakes across scan cycles.
         self._session = requests.Session()
         self._session.mount("https://", HTTPAdapter(pool_connections=8, pool_maxsize=8, max_retries=0))
+        self._owner_thread_id = threading.get_ident()
+        self._metrics_lock = threading.Lock()
         self._rate_lock = threading.Lock()
         self._next_request_at = 0.0
         self._market_cache: list[dict[str, Any]] | None = None
@@ -117,6 +132,14 @@ class PredictFunReadOnlyAdapter(VenueAdapter):
         if self.api_key:
             headers["x-api-key"] = self.api_key
         return headers
+
+    def _request_session(self) -> tuple[requests.Session, bool]:
+        """Use the pooled owner session or an isolated session on worker threads."""
+        if threading.get_ident() == self._owner_thread_id:
+            return self._session, False
+        session = requests.Session()
+        session.mount("https://", HTTPAdapter(pool_connections=1, pool_maxsize=1, max_retries=0))
+        return session, True
 
     def _throttle(self) -> None:
         interval = 60.0 / self.max_requests_per_minute
@@ -134,7 +157,15 @@ class PredictFunReadOnlyAdapter(VenueAdapter):
             retry_after = response.headers.get("Retry-After")
             if retry_after:
                 try:
-                    return min(10.0, max(0.0, float(retry_after)))
+                    return min(60.0, max(0.0, float(retry_after)))
+                except ValueError:
+                    pass
+            # Predict documents RateLimit-Reset (seconds until the window
+            # resets), not Retry-After, on 429 responses.
+            reset_after = response.headers.get("RateLimit-Reset")
+            if reset_after:
+                try:
+                    return min(60.0, max(0.0, float(reset_after)))
                 except ValueError:
                     pass
         return min(2.0, 0.25 * (2 ** attempt))
@@ -143,46 +174,55 @@ class PredictFunReadOnlyAdapter(VenueAdapter):
         parsed = urlparse(url)
         if parsed.scheme != "https" or parsed.hostname not in _ALLOWED_API_HOSTS:
             raise ValueError("Refusing request to non-allowlisted Predict.fun host")
+        session, close_session = self._request_session()
         last_error: Exception | None = None
-        for attempt in range(self.retry_attempts + 1):
-            self._throttle()
-            started = time.perf_counter()
-            response: requests.Response | None = None
-            try:
-                response = self._session.get(
-                    url, headers=self._headers(), params=params,
-                    timeout=self.timeout_s, allow_redirects=False,
-                )
-                self.request_count += 1
-                status_code = getattr(response, "status_code", 200)
-                if 300 <= status_code < 400:
-                    raise RuntimeError("Predict.fun read request returned an unexpected redirect")
-                if status_code in _RETRYABLE_STATUS and attempt < self.retry_attempts:
-                    self.retry_count += 1
-                    delay = self._retry_delay(response, attempt)
-                    response.close()
-                    if delay:
-                        time.sleep(delay)
-                    continue
-                response.raise_for_status()
-                data = response.json()
-                if isinstance(data, dict):
-                    if data.get("success") is False:
-                        error_code = str(data.get("error", data.get("code", "api_error")))
-                        raise RuntimeError(f"Predict.fun API rejected the read request: {error_code}")
-                    return data
-                return {"data": data}
-            except (requests.Timeout, requests.ConnectionError) as exc:
-                last_error = exc
-                if attempt >= self.retry_attempts:
-                    raise
-                self.retry_count += 1
-                time.sleep(self._retry_delay(response, attempt))
-            finally:
-                self.last_latency_ms = (time.perf_counter() - started) * 1000
-        if last_error is not None:
-            raise last_error
-        raise RuntimeError("Predict.fun request ended without a response")
+        try:
+            for attempt in range(self.retry_attempts + 1):
+                self._throttle()
+                started = time.perf_counter()
+                response: requests.Response | None = None
+                try:
+                    response = session.get(
+                        url, headers=self._headers(), params=params,
+                        timeout=self.timeout_s, allow_redirects=False,
+                    )
+                    with self._metrics_lock:
+                        self.request_count += 1
+                    status_code = getattr(response, "status_code", 200)
+                    if 300 <= status_code < 400:
+                        raise RuntimeError("Predict.fun read request returned an unexpected redirect")
+                    if status_code in _RETRYABLE_STATUS and attempt < self.retry_attempts:
+                        with self._metrics_lock:
+                            self.retry_count += 1
+                        delay = self._retry_delay(response, attempt)
+                        response.close()
+                        if delay:
+                            time.sleep(delay)
+                        continue
+                    response.raise_for_status()
+                    data = response.json()
+                    if isinstance(data, dict):
+                        if data.get("success") is False:
+                            error_code = str(data.get("error", data.get("code", "api_error")))
+                            raise RuntimeError(f"Predict.fun API rejected the read request: {error_code}")
+                        return data
+                    return {"data": data}
+                except (requests.Timeout, requests.ConnectionError) as exc:
+                    last_error = exc
+                    if attempt >= self.retry_attempts:
+                        raise
+                    with self._metrics_lock:
+                        self.retry_count += 1
+                    time.sleep(self._retry_delay(response, attempt))
+                finally:
+                    with self._metrics_lock:
+                        self.last_latency_ms = (time.perf_counter() - started) * 1000
+            if last_error is not None:
+                raise last_error
+            raise RuntimeError("Predict.fun request ended without a response")
+        finally:
+            if close_session:
+                session.close()
 
     @staticmethod
     def _extract_market_rows(payload: dict[str, Any]) -> list[dict[str, Any]]:
@@ -200,7 +240,7 @@ class PredictFunReadOnlyAdapter(VenueAdapter):
         self, limit: int, cursor: str | None = None, status: str | None = "OPEN"
     ) -> tuple[list[dict[str, Any]], str | None]:
         # Predict's documented market-list API is cursor paginated: first/after.
-        params: dict[str, Any] = {"first": min(limit, 100)}
+        params: dict[str, Any] = {"first": min(limit, MAX_MARKET_PAGE_SIZE)}
         if cursor:
             params["after"] = cursor
         if status:
@@ -223,7 +263,7 @@ class PredictFunReadOnlyAdapter(VenueAdapter):
             raise ValueError("limit must be positive and offset must be non-negative")
         if offset:
             raise ValueError("Predict.fun market pagination uses cursor/after, not offset")
-        rows, _ = self._list_market_page(min(limit, 100), cursor, status)
+        rows, _ = self._list_market_page(min(limit, MAX_MARKET_PAGE_SIZE), cursor, status)
         return rows
 
     def list_all_markets(
@@ -235,12 +275,15 @@ class PredictFunReadOnlyAdapter(VenueAdapter):
     ) -> list[dict[str, Any]]:
         """Paginate the REST market directory, caching it briefly per session.
 
-        Uses the API's standard offset/limit market-list query. A hard cap
-        prevents accidental unbounded crawls; ``market_cache_truncated`` tells
-        callers when that cap was reached without observing a short page.
+        Uses Predict's documented cursor pagination (``first``/``after``).
+        A hard cap prevents accidental unbounded crawls;
+        ``market_cache_truncated`` tells callers when that cap was reached
+        while another cursor remained.
         """
-        if max_markets <= 0 or page_size <= 0:
-            raise ValueError("market page limits must be positive")
+        if not 1 <= max_markets <= MAX_MARKETS_PER_DISCOVERY:
+            raise ValueError(f"max_markets must be between 1 and {MAX_MARKETS_PER_DISCOVERY}")
+        if not 1 <= page_size <= MAX_MARKET_PAGE_SIZE:
+            raise ValueError(f"page_size must be between 1 and {MAX_MARKET_PAGE_SIZE}")
         now = time.monotonic()
         if (
             not force_refresh
@@ -256,7 +299,7 @@ class PredictFunReadOnlyAdapter(VenueAdapter):
         cursor: str | None = None
         self._market_cache_truncated = False
         while len(rows) < max_markets:
-            limit = min(page_size, max_markets - len(rows), 100)
+            limit = min(page_size, max_markets - len(rows), MAX_MARKET_PAGE_SIZE)
             page, next_cursor = self._list_market_page(limit, cursor, status="OPEN")
             added = 0
             for row in page:
@@ -293,8 +336,10 @@ class PredictFunReadOnlyAdapter(VenueAdapter):
 
     def get_orderbooks(self, market_ids: list[int]) -> dict[int, dict[str, Any]]:
         """Fetch up to 100 full snapshots in one documented read-only call."""
-        if len(market_ids) > 100:
-            raise ValueError("Predict.fun batch orderbooks support at most 100 market IDs")
+        if len(market_ids) > MAX_ORDERBOOK_BATCH_SIZE:
+            raise ValueError(
+                f"Predict.fun batch orderbooks support at most {MAX_ORDERBOOK_BATCH_SIZE} market IDs"
+            )
         if any(isinstance(mid, bool) or not isinstance(mid, int) or mid <= 0 for mid in market_ids):
             raise ValueError("market_ids must contain positive integers")
         if not market_ids:

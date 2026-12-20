@@ -1,175 +1,74 @@
-"""Market monitor — category filters, live price heartbeat, and book depth."""
+"""Read-only market and order-book quality explorer."""
 
 from __future__ import annotations
 
-from collections import defaultdict
-
 import streamlit as st
-
-from northline.ui import float_or_zero, market_category
 
 snapshot = st.session_state.get("northline_snapshot", {})
 if not isinstance(snapshot, dict):
     snapshot = {}
-markets = [m for m in snapshot.get("markets", []) if isinstance(m, dict)]
+markets = [market for market in snapshot.get("markets", []) if isinstance(market, dict)]
 books = snapshot.get("books", {}) if isinstance(snapshot.get("books"), dict) else {}
-alerts = [a for a in snapshot.get("alerts", []) if isinstance(a, dict)]
-summary = snapshot.get("summary", {}) if isinstance(snapshot.get("summary"), dict) else {}
-search = summary.get("search", {}) if isinstance(summary.get("search"), dict) else {}
-history = [p for p in snapshot.get("price_history", []) if isinstance(p, dict)]
-category_filter = st.session_state.get("market_category_filter", "All") or "All"
-market_by_id = {str(m.get("market_id")): m for m in markets}
-visible_markets = [m for m in markets if category_filter == "All" or market_category(m) == category_filter]
-visible_ids = {str(m.get("market_id")) for m in visible_markets}
-visible_books = {mid: book for mid, book in books.items() if category_filter == "All" or str(mid) in visible_ids}
+signals = [signal for signal in snapshot.get("signals", []) if isinstance(signal, dict)]
+by_id = {str(signal.get("market_id")): signal for signal in signals}
 
-st.title("Market monitor", anchor=False)
-st.caption(f"Category: {category_filter} · Predict.fun only · all explicitly structured assets")
+st.title("Markets", anchor=False)
+st.caption("Inspect current read-only quotes and visible depth. This page does not calculate an order or trade.")
 
-if summary.get("error"):
-    st.error(str(summary["error"]), icon=":material/wifi_off:")
+if not markets:
+    st.info("No markets are present in this snapshot.", icon=":material/storefront:")
+    st.stop()
 
-if search:
-    listed_count = int(search.get("markets_listed", 0) or 0)
-    eligible_count = int(search.get("eligible_markets", 0) or 0)
-    if listed_count > 0 and eligible_count == 0:
-        counts = search.get("structured_underlying_counts", {})
-        if isinstance(counts, dict) and counts:
-            most_common = sorted(counts.items(), key=lambda item: (-int(item[1]), str(item[0])))[:6]
-            breakdown = ", ".join(f"{asset}: {count}" for asset, count in most_common)
-        else:
-            breakdown = "no structured asset symbols were recognized"
-        st.warning(
-            f"Received {listed_count} market listings, but none had eligible structured asset metadata, "
-            f"so no orderbooks were requested. Structured asset metadata: {breakdown}. "
-            "Titles are intentionally not used to guess the asset. This summary helps identify "
-            "an API-schema mismatch.",
-            icon=":material/troubleshoot:",
-        )
-    a, b, c, d = st.columns(4)
-    a.metric("Markets listed", search.get("markets_listed", 0))
-    b.metric("Eligible markets", search.get("eligible_markets", 0))
-    c.metric("Books scanned", search.get("markets_scanned", 0))
-    d.metric("Next rotation", search.get("next_scan_offset", 0))
-    total = max(1.0, float_or_zero(search.get("eligible_markets")))
-    st.progress(min(1.0, float_or_zero(search.get("markets_scanned")) / total), text="This cycle’s book coverage (rotation across eligible markets)")
-    st.caption(
-        f"Discovery {float_or_zero(search.get('discovery_elapsed_ms')):.0f} ms · "
-        f"orderbook fetch + parse {float_or_zero(search.get('orderbooks_elapsed_ms')):.0f} ms · "
-        f"feed end-to-end {float_or_zero(summary.get('fetch_elapsed_ms')):.0f} ms"
-    )
-    if search.get("universe_truncated"):
-        st.warning("The configured market discovery cap was reached. This snapshot is a partial universe; increase the safe cap or use narrower structured API filters before claiming full coverage.")
+st.dataframe(
+    [
+        {
+            "ID": market.get("market_id", "—"),
+            "Asset": market.get("underlying", "—"),
+            "Market": market.get("title", "—"),
+            "Quality": by_id.get(str(market.get("market_id")), {}).get("quality_score", "—"),
+            "Tier": by_id.get(str(market.get("market_id")), {}).get("quality_tier", "—"),
+            "Market-quality criteria": (
+                "Meets criteria"
+                if by_id.get(str(market.get("market_id")), {}).get("meets_quality_criteria") is True
+                else "Below criteria"
+                if by_id.get(str(market.get("market_id")), {}).get("meets_quality_criteria") is False
+                else "Not evaluated"
+            ),
+            "Criteria failures": ", ".join(
+                by_id.get(str(market.get("market_id")), {}).get("criteria_failures", [])
+            ),
+            "Spread (bps)": by_id.get(str(market.get("market_id")), {}).get("spread_bps", "—"),
+        }
+        for market in markets
+    ],
+    width="stretch",
+    hide_index=True,
+)
 
-universe_tab, heartbeat_tab, depth_tab, alert_tab = st.tabs(["Market universe", "Price heartbeat", "Orderbook depth", "Integrity alerts"])
-with universe_tab:
-    if visible_markets:
-        query = st.text_input("Filter markets", placeholder="Search title or market ID", key="markets_search")
-        filtered = [
-            market for market in visible_markets
-            if not query or query.casefold() in str(market.get("title", "")).casefold()
-            or query.casefold() in str(market.get("market_id", "")).casefold()
-        ]
-        st.dataframe(
-            [
-                {
-                    "Market ID": m.get("market_id", "—"),
-                    "Market": m.get("title", "—"),
-                    "Category": market_category(m),
-                    "Underlying": m.get("underlying", "—"),
-                    "Book loaded": "Yes" if str(m.get("market_id")) in books else "Pending / unavailable",
-                }
-                for m in filtered
-            ],
-            width="stretch", hide_index=True,
-        )
-    elif category_filter == "Sports":
-        st.info("This market scanner requires a structured underlying asset. Sports/event contracts without one are excluded; titles are never used to infer assets.", icon=":material/sports:")
-    else:
-        st.info("No markets with explicitly structured asset metadata are available in this snapshot. Titles are intentionally not used as a fallback.", icon=":material/search_off:")
+ids = [str(market.get("market_id")) for market in markets if str(market.get("market_id")) in books]
+if not ids:
+    st.info("No order-book snapshots are available to inspect.")
+    st.stop()
+selected_id = st.selectbox("Order book", ids, format_func=lambda mid: f"{by_id.get(mid, {}).get('underlying', '?')} · {next((m.get('title', mid) for m in markets if str(m.get('market_id')) == mid), mid)}")
+book = books[selected_id]
+selected_market = next(market for market in markets if str(market.get("market_id")) == selected_id)
+signal = by_id.get(selected_id, {})
+st.subheader(selected_market.get("title", f"Market {selected_id}"))
 
-with heartbeat_tab:
-    st.subheader("Current market prices")
-    latest_by_market: dict[str, list[dict]] = defaultdict(list)
-    for point in history:
-        mid = str(point.get("market_id", ""))
-        metadata = market_by_id.get(mid, point)
-        if category_filter != "All" and market_category(metadata) != category_filter:
-            continue
-        latest_by_market[mid].append(point)
-    if latest_by_market:
-        card_cols = st.columns(min(4, len(latest_by_market)))
-        latest_mids = sorted(latest_by_market, key=lambda value: (0, int(value)) if value.isdigit() else (1, value))
-        for index, mid in enumerate(latest_mids[:8]):
-            points = latest_by_market[mid]
-            current = float_or_zero(points[-1].get("mid"))
-            previous = float_or_zero(points[-2].get("mid")) if len(points) > 1 else None
-            delta = f"{(current - previous) * 100:+.2f}¢" if previous is not None else None
-            card_cols[index % len(card_cols)].metric(f"Market {mid} · midpoint", f"{current * 100:.2f}¢", delta=delta, delta_color="normal")
+c1, c2, c3, c4 = st.columns(4)
+c1.metric("Best bid", signal.get("best_bid", "—"))
+c2.metric("Best ask", signal.get("best_ask", "—"))
+c3.metric("Spread", f"{signal.get('spread_bps', '—')} bps")
+c4.metric("Quality score", signal.get("quality_score", "—"))
 
-        selected_series = st.multiselect(
-            "Markets on chart",
-            latest_mids,
-            default=latest_mids[: min(5, len(latest_mids))],
-            format_func=lambda mid: str(market_by_id.get(mid, {}).get("title") or f"Market {mid}"),
-            key="heartbeat_markets",
-        )
-        timestamps: dict[str, dict[str, float | None]] = {}
-        for mid in selected_series:
-            for point in latest_by_market[mid]:
-                timestamp = str(point.get("timestamp_utc", ""))
-                if not timestamp:
-                    continue
-                timestamps.setdefault(timestamp, {})[f"Market {mid}"] = float_or_zero(point.get("mid")) * 100
-        chart_rows = [
-            {"Time (UTC)": timestamp, **values}
-            for timestamp, values in sorted(timestamps.items())
-        ]
-        if chart_rows and selected_series:
-            st.line_chart(chart_rows, x="Time (UTC)", y=[f"Market {mid}" for mid in selected_series], height=340)
-            st.caption("Midpoint in cents per share · one point per successful read-only scan. History is held in this browser session and capped per market.")
-        else:
-            st.info("Select at least one market to plot its heartbeat.", icon=":material/show_chart:")
-    else:
-        st.info("Live price history begins after the first successful Live Read-Only scan. Deterministic replay does not claim to be a live price feed.", icon=":material/monitor_heart:")
+bids = book.get("yes_bids", [])
+asks = book.get("yes_asks", [])
+left, right = st.columns(2)
+with left:
+    st.subheader("Bid depth")
+    st.dataframe([{"Price": price, "Shares": shares} for price, shares in bids], width="stretch", hide_index=True)
+with right:
+    st.subheader("Ask depth")
+    st.dataframe([{"Price": price, "Shares": shares} for price, shares in asks], width="stretch", hide_index=True)
 
-with depth_tab:
-    if not visible_books:
-        st.info("No orderbooks are loaded for this category in the current snapshot.", icon=":material/query_stats:")
-    else:
-        market_ids = sorted(visible_books.keys(), key=lambda item: (0, int(item)) if str(item).isdigit() else (1, str(item)))
-        market_id = st.selectbox("Market book", market_ids, key="market_depth_selector")
-        book = visible_books[market_id]
-        market_info = market_by_id.get(str(market_id), {})
-        st.markdown(f"#### {market_info.get('title', f'Market {market_id}')}")
-        yes_bids, yes_asks = book.get("yes_bids", []), book.get("yes_asks", [])
-        no_bids, no_asks = book.get("no_bids", []), book.get("no_asks", [])
-        q1, q2, q3, q4 = st.columns(4)
-        q1.metric("YES best bid", yes_bids[0][0] if yes_bids else "—")
-        q2.metric("YES best ask", yes_asks[0][0] if yes_asks else "—")
-        q3.metric("Spread", f"{float_or_zero(book.get('spread_bps')):,.1f} bps" if book.get("spread_bps") is not None else "—")
-        q4.metric("Snapshot received (UTC ms)", book.get("received_at_ms", "—"))
-        st.caption(f"Venue last book update (UTC ms): {book.get('timestamp_ms', 'unknown')}")
-        chart_rows = []
-        for side, levels in (("YES bid", yes_bids), ("YES ask", yes_asks), ("NO bid", no_bids), ("NO ask", no_asks)):
-            for price, shares in levels:
-                chart_rows.append({"Level": f"{side} · {price}", "Shares": float_or_zero(shares), "Side": side})
-        if chart_rows:
-            st.bar_chart(chart_rows, x="Level", y="Shares", color="Side", height=280)
-        bid_col, ask_col = st.columns(2)
-        with bid_col:
-            st.markdown("**YES bids**")
-            st.dataframe([{"Price": p, "Shares": s} for p, s in yes_bids], width="stretch", hide_index=True)
-            st.markdown("**NO bids · exact complement**")
-            st.dataframe([{"Price": p, "Shares": s} for p, s in no_bids], width="stretch", hide_index=True)
-        with ask_col:
-            st.markdown("**YES asks**")
-            st.dataframe([{"Price": p, "Shares": s} for p, s in yes_asks], width="stretch", hide_index=True)
-            st.markdown("**NO asks · exact complement**")
-            st.dataframe([{"Price": p, "Shares": s} for p, s in no_asks], width="stretch", hide_index=True)
-
-with alert_tab:
-    if alerts:
-        st.dataframe(alerts, width="stretch", hide_index=True)
-    else:
-        st.success("No integrity alerts in this snapshot.", icon=":material/verified:")
+st.caption(f"Source update: {book.get('timestamp_ms', '—')} · Age: {signal.get('book_age_ms', '—')} ms · Quality reasons: {', '.join(signal.get('reasons', [])) or '—'}")

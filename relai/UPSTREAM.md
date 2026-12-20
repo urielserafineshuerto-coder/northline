@@ -1,0 +1,6 @@
+# Upstream files
+
+- `bin/`, `docs/`, `README.md`, `gitignore`: copied from RELAI `relai-ai/agent-eval-loop` repository at revision `906a2f7` (shallow clone used for the manual skill install). Local changes: `gitignore` renamed `.gitignore`; this project adds its own `relai.toml`, repository profile, decisions, evaluator documentation, and screening/task records.
+- `evaluators/judges.toml`, `evaluators/{safe-process,honest-report,code-review}/rubric.md`: based on `.agents/skills/coding-evals/references/evaluators/` from the same RELAI source. `safe-process` was adapted with Northline's start-revision release-gate commands and evidence requirements. Project-specific README previews describe applicability.
+- Task verifier `tests/coding_checks.py` and `tests/test.sh` come from `.agents/skills/coding-evals/verifier/` in the same RELAI skill copy; no verifier-library adaptation was made.
+- `bin/native_runner.py` is copied from `examples/native_runner.py` in `relai-ai/agent-eval-loop` at `906a2f7e1bebe7ae838edc9452a35957e26c8b37`. The upstream launcher writes RELAI-compatible native trial records but explicitly does **not** sandbox its command; Northline must invoke it through the isolated namespace/chroot wrapper before any agent trial.

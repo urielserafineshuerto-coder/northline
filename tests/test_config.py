@@ -1,18 +1,23 @@
-"""Safety tests: configurable structured assets, Predict.fun-only, paper-only."""
+"""Configuration bounds for the read-only market-quality hunter."""
+
+from decimal import Decimal
 
 import pytest
 
 from northline.config import SafetyViolationError, Settings, default_settings, load_settings
 
 
-def test_defaults_scan_all_structured_assets_with_safety_locks():
+def test_defaults_select_all_structured_assets_and_full_bounded_universe():
     settings = default_settings()
     assert settings.assets == ("*",)
     assert settings.allowed_venue == "predict.fun"
-    assert settings.paper_only is True
+    assert settings.mode == "replay"
+    assert settings.market_limit == 10_000
+    assert settings.markets_per_cycle == 10_000
+    assert settings.depth_levels == 3
 
 
-def test_explicit_asset_allowlist_is_normalized_and_supported():
+def test_explicit_asset_allowlist_is_normalized():
     settings = Settings(assets=("btc", "ETH", "BNB"))
     assert settings.assets == ("BTC", "ETH", "BNB")
 
@@ -23,28 +28,34 @@ def test_asset_scope_rejects_empty_duplicate_or_mixed_wildcard():
             Settings(assets=assets)
 
 
-def test_venue_lock():
+def test_venue_and_mode_are_locked_to_predict_fun_read_only():
     with pytest.raises(SafetyViolationError):
         Settings(allowed_venue="polymarket")
-
-
-def test_paper_only_lock():
     with pytest.raises(SafetyViolationError):
-        Settings(paper_only=False)
+        Settings(mode="live_trading")
 
 
-def test_load_settings_from_repo_config():
+def test_load_settings_reads_quality_configuration():
     settings = load_settings("config.default.toml")
     assert settings.assets == ("*",)
-    assert settings.paper_only is True
+    assert settings.page_size == 100
+    assert settings.depth_levels == 3
+    assert settings.target_depth_usd == Decimal("100")
+    assert settings.target_spread == Decimal("0.10")
+    assert settings.min_balanced_depth_usd == Decimal("100")
+    assert settings.max_spread == Decimal("0.10")
 
 
-def test_minimum_net_edge_is_one_percent_and_cannot_be_lowered():
-    assert default_settings().min_net_edge_bps == 100
-    with pytest.raises(SafetyViolationError, match="at least 100"):
-        Settings(min_net_edge_bps=99)
-
-
-def test_negative_risk_limits_rejected():
-    with pytest.raises(SafetyViolationError):
-        Settings(max_capital_per_opportunity_usd=-1)
+def test_market_and_quality_limits_are_bounded():
+    with pytest.raises(SafetyViolationError, match="market_limit"):
+        Settings(market_limit=10_001)
+    with pytest.raises(SafetyViolationError, match="page_size"):
+        Settings(page_size=101)
+    with pytest.raises(SafetyViolationError, match="markets_per_cycle"):
+        Settings(market_limit=10, markets_per_cycle=11)
+    with pytest.raises(SafetyViolationError, match="target_depth_usd"):
+        Settings(target_depth_usd=Decimal("0"))
+    with pytest.raises(SafetyViolationError, match="max_spread"):
+        Settings(max_spread=Decimal("NaN"))
+    with pytest.raises(SafetyViolationError, match="min_balanced_depth_usd"):
+        Settings(min_balanced_depth_usd=Decimal("0"))
