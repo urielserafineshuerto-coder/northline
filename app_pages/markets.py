@@ -2,9 +2,54 @@
 
 from __future__ import annotations
 
+from decimal import Decimal, InvalidOperation
+import time
+
 import pandas as pd
 import streamlit as st
 
+from northline.config import load_settings
+
+
+def _finite_decimal(value):
+    if value is None:
+        return None
+    try:
+        number = Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError):
+        return None
+    return number if number.is_finite() else None
+
+
+def _book_quote(book, signal, quote_key, side_key):
+    for value in (book.get(quote_key), signal.get(quote_key)):
+        number = _finite_decimal(value)
+        if number is not None:
+            return number
+    levels = book.get(side_key)
+    if isinstance(levels, list) and levels:
+        level = levels[0]
+        if isinstance(level, dict):
+            return _finite_decimal(level.get("price"))
+        if isinstance(level, (list, tuple)) and level:
+            return _finite_decimal(level[0])
+    return None
+
+
+def _source_age_ms(book, signal):
+    timestamp = book.get("timestamp_ms")
+    if not isinstance(timestamp, bool):
+        try:
+            parsed = Decimal(str(timestamp))
+            if parsed.is_finite() and parsed > 0 and parsed == parsed.to_integral_value():
+                return abs(int(time.time() * 1000) - int(parsed))
+        except (InvalidOperation, TypeError, ValueError, OverflowError):
+            pass
+    age = _finite_decimal(signal.get("book_age_ms"))
+    return max(0, int(age)) if age is not None and age >= 0 else None
+
+
+settings = load_settings()
 snapshot = st.session_state.get("northline_snapshot", {})
 if not isinstance(snapshot, dict):
     snapshot = {}
@@ -171,15 +216,38 @@ if not ids:
     st.info("No order-book snapshots are available to inspect.")
     st.stop()
 selected_id = st.selectbox("Order book", ids, format_func=lambda mid: f"{by_id.get(mid, {}).get('underlying', '?')} · {next((m.get('title', mid) for m in markets if str(m.get('market_id')) == mid), mid)}")
-book = books[selected_id]
+raw_book = books[selected_id]
+book = raw_book if isinstance(raw_book, dict) else {}
 selected_market = next(market for market in markets if str(market.get("market_id")) == selected_id)
 signal = by_id.get(selected_id, {})
 st.subheader(selected_market.get("title", f"Market {selected_id}"))
 
+best_bid = _book_quote(book, signal, "best_bid", "yes_bids")
+best_ask = _book_quote(book, signal, "best_ask", "yes_asks")
+spread_bps = _finite_decimal(signal.get("spread_bps"))
+if spread_bps is None and best_bid is not None and best_ask is not None:
+    mid = (best_bid + best_ask) / Decimal("2")
+    if mid > 0:
+        spread_bps = (best_ask - best_bid) / mid * Decimal("10000")
+book_age_ms = _source_age_ms(book, signal)
+market_alerts = [
+    alert for alert in snapshot.get("alerts", [])
+    if isinstance(alert, dict) and str(alert.get("market_id")) == selected_id
+]
+alert_kinds = {str(alert.get("kind", "")).lower() for alert in market_alerts}
+if "stale" in alert_kinds or (
+    book_age_ms is not None and book_age_ms > settings.max_staleness_ms
+):
+    data_status = "stale"
+elif alert_kinds:
+    data_status = "flagged: " + ", ".join(sorted(alert_kinds))
+else:
+    data_status = "fresh" if book_age_ms is not None else "unknown"
+
 c1, c2, c3, c4 = st.columns(4)
-c1.metric("Best bid", signal.get("best_bid", "—"))
-c2.metric("Best ask", signal.get("best_ask", "—"))
-c3.metric("Spread", f"{signal.get('spread_bps', '—')} bps")
+c1.metric("Best bid", str(best_bid) if best_bid is not None else "—")
+c2.metric("Best ask", str(best_ask) if best_ask is not None else "—")
+c3.metric("Spread", f"{spread_bps:,.1f} bps" if spread_bps is not None else "—")
 c4.metric("Quality score", signal.get("quality_score", "—"))
 
 bids = book.get("yes_bids", [])
@@ -192,4 +260,10 @@ with right:
     st.subheader("Ask depth")
     st.dataframe([{"Price": price, "Shares": shares} for price, shares in asks], width="stretch", hide_index=True)
 
-st.caption(f"Source update: {book.get('timestamp_ms', '—')} · Age: {signal.get('book_age_ms', '—')} ms · Quality reasons: {', '.join(signal.get('reasons', [])) or '—'}")
+age_display = f"{book_age_ms:,} ms" if book_age_ms is not None else "unknown"
+reason_text = ", ".join(signal.get("reasons", [])) or "—"
+alert_text = ", ".join(sorted(alert_kinds)) or "—"
+st.caption(
+    f"Source update: {book.get('timestamp_ms', '—')} · Age: {age_display} · "
+    f"Data status: {data_status} · Quality reasons: {reason_text} · Alerts: {alert_text}"
+)

@@ -68,17 +68,39 @@ def _is_open_market(payload: dict[str, Any]) -> bool:
     data = payload.get("data", payload) if isinstance(payload, dict) else {}
     if not isinstance(data, dict):
         return False
+
+    active_flag = False
+    false_values = {"false", "0", "no"}
+    true_values = {"true", "1", "yes"}
     for key in ("isActive", "active", "isOpen", "open"):
         value = data.get(key)
-        if value is False or (isinstance(value, str) and value.strip().lower() in {"false", "0", "no"}):
-            return False
-    if data.get("isResolved") is True or data.get("resolved") is True:
+        if isinstance(value, bool):
+            if not value:
+                return False
+            active_flag = True
+        elif isinstance(value, (int, float)) and value in (0, 1):
+            if value == 0:
+                return False
+            active_flag = True
+        elif isinstance(value, str):
+            normalized = value.strip().lower()
+            if normalized in false_values:
+                return False
+            if normalized in true_values:
+                active_flag = True
+
+    def explicitly_true(value: Any) -> bool:
+        if value is True or (isinstance(value, (int, float)) and not isinstance(value, bool) and value == 1):
+            return True
+        return isinstance(value, str) and value.strip().lower() in true_values
+
+    if explicitly_true(data.get("isResolved")) or explicitly_true(data.get("resolved")):
         return False
     raw_status = data.get("status", "")
     if isinstance(raw_status, dict):
         raw_status = next((raw_status[k] for k in ("value", "name", "status", "code") if isinstance(raw_status.get(k), str)), "")
     status = str(raw_status).strip().upper()
-    if status in _CLOSED_STATUSES:
+    if status in _CLOSED_STATUSES or (status and status not in _OPEN_STATUSES):
         return False
     raw_trading_status = data.get("tradingStatus", data.get("trading_status", ""))
     if isinstance(raw_trading_status, dict):
@@ -86,7 +108,7 @@ def _is_open_market(payload: dict[str, Any]) -> bool:
     trading_status = str(raw_trading_status).strip().upper()
     if trading_status and trading_status not in {"OPEN", "TRADING"}:
         return False
-    return not status or status in _OPEN_STATUSES
+    return status in _OPEN_STATUSES or trading_status in {"OPEN", "TRADING"} or active_flag
 
 
 def _explicit_liquidity_usd(payload: dict[str, Any]) -> Decimal | None:

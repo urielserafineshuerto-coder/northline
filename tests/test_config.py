@@ -46,6 +46,33 @@ def test_load_settings_reads_quality_configuration():
     assert settings.max_spread == Decimal("0.10")
 
 
+@pytest.mark.parametrize(
+    "field",
+    ["max_requests_per_minute", "market_limit", "page_size", "markets_per_cycle", "depth_levels"],
+)
+def test_integer_settings_reject_boolean_values(field):
+    with pytest.raises(SafetyViolationError, match="integer"):
+        Settings(**{field: True})
+
+
+@pytest.mark.parametrize(
+    ("section", "field", "value"),
+    [
+        ("[predict_fun]", "max_requests_per_minute", "2.5"),
+        ("[discovery]", "market_limit", "10.5"),
+        ("[discovery]", "page_size", "2.5"),
+        ("[discovery]", "markets_per_cycle", "2.5"),
+        ("[market_quality]", "depth_levels", "1.5"),
+    ],
+)
+def test_toml_integer_settings_reject_fractional_values(tmp_path, section, field, value):
+    path = tmp_path / "fractional-settings.toml"
+    path.write_text(f"{section}\n{field} = {value}\n", encoding="utf-8")
+
+    with pytest.raises(SafetyViolationError, match="integer"):
+        load_settings(path)
+
+
 def test_market_and_quality_limits_are_bounded():
     with pytest.raises(SafetyViolationError, match="market_limit"):
         Settings(market_limit=10_001)

@@ -4,12 +4,27 @@ from __future__ import annotations
 
 import json
 from argparse import Namespace
+from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
 
 from northline import cli
 from northline.config import Settings
+
+
+def test_cli_engine_preserves_configured_quality_criteria():
+    settings = Settings(
+        target_spread=Decimal("0.10"),
+        target_depth_usd=Decimal("100"),
+        max_spread=Decimal("0.04"),
+        min_balanced_depth_usd=Decimal("275"),
+    )
+
+    engine = cli._engine_from_settings(settings)
+
+    assert engine.max_spread == Decimal("0.04")
+    assert engine.min_balanced_depth_usd == Decimal("275")
 
 
 def test_live_scan_cli_is_registered_with_safe_single_cycle_default():
@@ -40,6 +55,45 @@ def test_live_scan_rejects_nonfinite_polling_interval_before_loading_settings(
 
     assert cli._cmd_hunt_markets(args) == 2
     assert "finite" in capsys.readouterr().err
+
+
+def test_live_scan_rejects_cycle_larger_than_universe_before_creating_adapter(monkeypatch, capsys):
+    monkeypatch.setattr(
+        cli,
+        "load_settings",
+        lambda *_: Settings(rest_base_url="https://api-testnet.predict.fun"),
+    )
+    monkeypatch.setattr(
+        cli,
+        "PredictFunReadOnlyAdapter",
+        lambda **_: (_ for _ in ()).throw(AssertionError("adapter must not be created")),
+    )
+    args = Namespace(
+        cycles=1,
+        interval=15,
+        market_limit=2,
+        markets_per_cycle=3,
+        config=None,
+        watch=False,
+    )
+
+    assert cli._cmd_hunt_markets(args) == 2
+    assert "cannot exceed --market-limit" in capsys.readouterr().err
+
+
+def test_mainnet_scan_rejects_bare_bearer_key_before_adapter_creation(monkeypatch, capsys):
+    monkeypatch.setenv("PREDICT_FUN_API_KEY", "Bearer ")
+    monkeypatch.setattr(cli, "load_settings", lambda *_: Settings())
+    monkeypatch.setattr(
+        cli,
+        "PredictFunReadOnlyAdapter",
+        lambda **_: (_ for _ in ()).throw(AssertionError("adapter should not be created")),
+    )
+    args = Namespace(cycles=1, interval=15, market_limit=1000, markets_per_cycle=100,
+                     config=None, watch=False)
+
+    assert cli._cmd_hunt_markets(args) == 2
+    assert "no request was made" in capsys.readouterr().err
 
 
 def test_mainnet_scan_without_key_makes_no_adapter_or_network_request(monkeypatch, capsys):

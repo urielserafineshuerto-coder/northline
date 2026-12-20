@@ -11,7 +11,11 @@ import time
 from math import isfinite
 from typing import Any
 
-from northline.adapters.predict_fun import PredictFunReadOnlyAdapter, is_testnet_api_url
+from northline.adapters.predict_fun import (
+    PredictFunReadOnlyAdapter,
+    is_testnet_api_url,
+    sanitize_api_key,
+)
 from northline.config import Settings, load_settings
 from northline.dashboard_data import run_dashboard_simulation
 from northline.engine import Engine
@@ -36,6 +40,8 @@ def _engine_from_settings(settings: Settings) -> Engine:
         depth_levels=settings.depth_levels,
         target_depth_usd=settings.target_depth_usd,
         target_spread=settings.target_spread,
+        max_spread=settings.max_spread,
+        min_balanced_depth_usd=settings.min_balanced_depth_usd,
     )
 
 
@@ -61,8 +67,11 @@ def _cmd_hunt_markets(args: argparse.Namespace) -> int:
         if args.markets_per_cycle is None
         else args.markets_per_cycle
     )
-    api_key = os.environ.get(settings.api_key_env, "")
-    if not is_testnet_api_url(settings.rest_base_url) and not api_key.strip():
+    if markets_per_cycle > market_limit:
+        print("--markets-per-cycle cannot exceed --market-limit", file=sys.stderr)
+        return 2
+    api_key = sanitize_api_key(os.environ.get(settings.api_key_env, ""))
+    if not is_testnet_api_url(settings.rest_base_url) and not api_key:
         print(
             f"Mainnet read-only scan requires {settings.api_key_env} in the environment; "
             "no request was made.",

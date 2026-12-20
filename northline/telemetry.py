@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 from collections import Counter, deque
+from math import ceil
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -23,7 +24,7 @@ class Telemetry:
         if not self._latencies:
             return 0.0
         ordered = sorted(self._latencies)
-        idx = min(len(ordered) - 1, int(len(ordered) * 0.99))
+        idx = max(0, ceil(len(ordered) * 0.99) - 1)
         return ordered[idx] * 1000.0
 
     def snapshot(self) -> dict[str, Any]:

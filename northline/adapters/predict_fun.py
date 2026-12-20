@@ -56,12 +56,13 @@ def _validate_api_path(path: str) -> str:
 
 
 def sanitize_api_key(value: Any) -> str:
-    """Strip whitespace and an optional 'Bearer ' prefix; None-safe."""
+    """Strip whitespace and an optional non-empty Bearer token prefix."""
     if not value:
         return ""
     text = str(value).strip()
-    if text.lower().startswith("bearer "):
-        text = text[7:].strip()
+    parts = text.split(None, 1)
+    if parts and parts[0].casefold() == "bearer":
+        return parts[1].strip() if len(parts) == 2 else ""
     return text
 
 

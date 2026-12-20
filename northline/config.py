@@ -56,6 +56,21 @@ class Settings:
             raise SafetyViolationError("allowed_venue must remain 'predict.fun'")
         if self.mode not in {"replay", "live_read_only"}:
             raise SafetyViolationError("mode must be replay or live_read_only")
+        for name, value in (
+            ("max_requests_per_minute", self.max_requests_per_minute),
+            ("market_limit", self.market_limit),
+            ("page_size", self.page_size),
+            ("markets_per_cycle", self.markets_per_cycle),
+            ("depth_levels", self.depth_levels),
+        ):
+            if type(value) is not int:
+                raise SafetyViolationError(f"{name} must be an integer")
+        for name, value in (
+            ("request_timeout_s", self.request_timeout_s),
+            ("max_staleness_ms", self.max_staleness_ms),
+        ):
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise SafetyViolationError(f"{name} must be numeric")
         if not isfinite(self.request_timeout_s) or self.request_timeout_s <= 0:
             raise SafetyViolationError("request_timeout_s must be finite and positive")
         if not isfinite(self.max_staleness_ms) or self.max_staleness_ms <= 0:
@@ -109,13 +124,13 @@ def load_settings(path: str | Path | None = None) -> Settings:
         api_key_env=str(venue.get("api_key_env", "PREDICT_FUN_API_KEY")),
         markets_path=str(venue.get("markets_path", "/v1/markets")),
         orderbook_path_template=str(venue.get("orderbook_path_template", "/v1/markets/{market_id}/orderbook")),
-        request_timeout_s=float(venue.get("request_timeout_s", 5.0)),
-        max_requests_per_minute=int(venue.get("max_requests_per_minute", 120)),
-        max_staleness_ms=float(book.get("max_staleness_ms", 2500.0)),
-        market_limit=int(discovery.get("market_limit", 10_000)),
-        page_size=int(discovery.get("page_size", 100)),
-        markets_per_cycle=int(discovery.get("markets_per_cycle", discovery.get("market_limit", 10_000))),
-        depth_levels=int(quality.get("depth_levels", 3)),
+        request_timeout_s=venue.get("request_timeout_s", 5.0),
+        max_requests_per_minute=venue.get("max_requests_per_minute", 120),
+        max_staleness_ms=book.get("max_staleness_ms", 2500.0),
+        market_limit=discovery.get("market_limit", 10_000),
+        page_size=discovery.get("page_size", 100),
+        markets_per_cycle=discovery.get("markets_per_cycle", discovery.get("market_limit", 10_000)),
+        depth_levels=quality.get("depth_levels", 3),
         target_depth_usd=_dec(quality.get("target_depth_usd"), "100"),
         target_spread=_dec(quality.get("target_spread"), "0.10"),
         min_balanced_depth_usd=_dec(quality.get("min_balanced_depth_usd"), "100"),

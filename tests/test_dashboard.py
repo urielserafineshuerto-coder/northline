@@ -1,5 +1,7 @@
 """Dashboard data + adapter sanitizer tests."""
 
+import pytest
+
 from northline.adapters.predict_fun import PredictFunReadOnlyAdapter, sanitize_api_key
 from northline.dashboard_data import _book_to_dict, run_dashboard_simulation
 from northline.orderbook import OrderBook, PriceLevel
@@ -21,10 +23,68 @@ def test_book_snapshot_includes_best_bid_ask_for_read_only_history():
     assert snapshot["best_ask"] == "0.51"
 
 
+@pytest.mark.parametrize("api_key", ["   ", "\t\n", "Bearer", " Bearer   "])
+def test_mainnet_dashboard_refuses_blank_or_bare_bearer_key_before_adapter_creation(
+    api_key, monkeypatch
+):
+    import northline.adapters.predict_fun as adapter_module
+
+    monkeypatch.delenv("PREDICT_FUN_API_KEY", raising=False)
+    constructed = []
+
+    class FakeAdapter:
+        def __init__(self, **kwargs):
+            constructed.append(kwargs)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(adapter_module, "PredictFunReadOnlyAdapter", FakeAdapter)
+
+    snapshot = run_dashboard_simulation(
+        sim_mode="Live Read-Only",
+        api_key=api_key,
+        rest_base_url="https://api.predict.fun",
+    )
+
+    assert "no request was made" in snapshot["summary"]["error"]
+    assert constructed == []
+
+
+def test_mainnet_dashboard_sanitizes_environment_key_before_gate(monkeypatch):
+    import northline.adapters.predict_fun as adapter_module
+
+    monkeypatch.setenv("PREDICT_FUN_API_KEY", "Bearer   ")
+    constructed = []
+
+    class FakeAdapter:
+        def __init__(self, **kwargs):
+            constructed.append(kwargs)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(adapter_module, "PredictFunReadOnlyAdapter", FakeAdapter)
+
+    snapshot = run_dashboard_simulation(
+        sim_mode="Live Read-Only",
+        api_key="",
+        rest_base_url="https://api.predict.fun",
+    )
+
+    assert "no request was made" in snapshot["summary"]["error"]
+    assert constructed == []
+
+
 def test_sanitize_api_key():
     assert sanitize_api_key(None) == ""
     assert sanitize_api_key("  abc  ") == "abc"
     assert sanitize_api_key("Bearer xyz") == "xyz"
+
+
+@pytest.mark.parametrize("blank_key", ["", "   ", "Bearer", "Bearer   ", " bearer  "])
+def test_sanitize_api_key_rejects_blank_bearer_prefix(blank_key):
+    assert sanitize_api_key(blank_key) == ""
 
 
 def test_adapter_rejects_non_predict_fun_hosts():

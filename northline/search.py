@@ -9,7 +9,11 @@ from decimal import Decimal
 import time
 from typing import Any
 
-from northline.adapters.predict_fun import VenueAdapter
+from northline.adapters.predict_fun import (
+    MAX_MARKET_PAGE_SIZE,
+    MAX_MARKETS_PER_DISCOVERY,
+    VenueAdapter,
+)
 from northline.canonical import CanonicalMarket, from_market_payload
 from northline.discovery import discover_markets
 from northline.engine import Engine
@@ -84,11 +88,27 @@ def scan_market_quality(
     Only explicitly structured asset metadata is accepted.
     """
     if (
-        market_limit <= 0
-        or page_size <= 0
-        or (markets_per_cycle is not None and markets_per_cycle <= 0)
+        isinstance(market_limit, bool)
+        or not isinstance(market_limit, int)
+        or not 1 <= market_limit <= MAX_MARKETS_PER_DISCOVERY
     ):
-        raise ValueError("market limits must be positive")
+        raise ValueError(
+            f"market_limit must be between 1 and {MAX_MARKETS_PER_DISCOVERY}"
+        )
+    if (
+        isinstance(page_size, bool)
+        or not isinstance(page_size, int)
+        or not 1 <= page_size <= MAX_MARKET_PAGE_SIZE
+    ):
+        raise ValueError(f"page_size must be between 1 and {MAX_MARKET_PAGE_SIZE}")
+    if markets_per_cycle is not None and (
+        isinstance(markets_per_cycle, bool)
+        or not isinstance(markets_per_cycle, int)
+        or not 1 <= markets_per_cycle <= min(MAX_MARKETS_PER_DISCOVERY, market_limit)
+    ):
+        raise ValueError(
+            f"markets_per_cycle must be between 1 and market_limit ({market_limit})"
+        )
     discovery_started = time.perf_counter()
     list_all = getattr(adapter, "list_all_markets", None)
     if callable(list_all):

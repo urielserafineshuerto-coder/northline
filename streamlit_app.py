@@ -44,9 +44,9 @@ def _is_logged_in() -> bool:
 
 def _configured_secret_api_key() -> str:
     try:
-        value = st.secrets.get("PREDICT_FUN_API_KEY")
+        value = sanitize_api_key(st.secrets.get("PREDICT_FUN_API_KEY"))
         if value:
-            return sanitize_api_key(value)
+            return value
     except Exception:
         pass
     return sanitize_api_key(os.environ.get("PREDICT_FUN_API_KEY", ""))
@@ -64,6 +64,13 @@ def _close_feed() -> None:
             feed.close()
         except Exception:
             logger.debug("Unable to close old read-only feed", exc_info=True)
+
+
+def _clear_session_key() -> None:
+    """Clear the editable key and close any feed authenticated with it."""
+    st.session_state["session_read_only_key"] = ""
+    st.session_state["session_read_only_key_input"] = ""
+    _close_feed()
 
 
 def _get_live_feed(api_key: str, rest_url: str) -> MarketHunterFeed:
@@ -92,24 +99,29 @@ with st.sidebar:
     rest_url = TESTNET_REST_URL if network == "Testnet" else DEFAULT_REST_URL
     st.caption(f"REST endpoint: `{rest_url}`")
     configured_key = _configured_secret_api_key()
-    api_key = sanitize_api_key(st.text_input(
+    if "session_read_only_key_input" not in st.session_state:
+        st.session_state["session_read_only_key_input"] = sanitize_api_key(
+            st.session_state.get("session_read_only_key", "")
+        )
+    session_key = sanitize_api_key(st.text_input(
         "Read-only API key",
-        value="" if configured_key else st.session_state.get("session_read_only_key", ""),
+        key="session_read_only_key_input",
         type="password",
-        help="Session-only. Never used for signing or order placement.",
-        disabled=bool(configured_key),
-    )) or configured_key
-    if not configured_key:
-        st.session_state["session_read_only_key"] = api_key
+        help=(
+            "Session-only; overrides an environment/deployment key while entered. "
+            "Never used for signing or order placement."
+        ),
+    ))
+    st.session_state["session_read_only_key"] = session_key
+    api_key = session_key or configured_key
+    if configured_key:
+        st.caption("A session key overrides the configured key; clearing it returns to the configured key.")
     if st.button("Refresh snapshot", icon=":material/refresh:"):
         feed = st.session_state.get("market_hunter_feed")
         if feed is not None:
             feed.invalidate()
         st.rerun()
-    if st.button("Clear session key"):
-        st.session_state["session_read_only_key"] = ""
-        _close_feed()
-        st.rerun()
+    st.button("Clear session key", on_click=_clear_session_key)
     st.caption("Read-only market data. No orders, fills, or directional recommendations.")
 
 if mode == "Live read-only":

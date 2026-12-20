@@ -146,9 +146,15 @@ def run_dashboard_simulation(
     now = datetime.now(timezone.utc).isoformat()
 
     if sim_mode in {"Live", "Live Read-Only"}:
-        from northline.adapters.predict_fun import PredictFunReadOnlyAdapter, is_testnet_api_url
+        from northline.adapters.predict_fun import (
+            PredictFunReadOnlyAdapter,
+            is_testnet_api_url,
+            sanitize_api_key,
+        )
 
-        api_key = api_key or os.environ.get(settings.api_key_env, "")
+        api_key = sanitize_api_key(api_key) or sanitize_api_key(
+            os.environ.get(settings.api_key_env, "")
+        )
         if not api_key and not is_testnet_api_url(rest_base_url):
             return _error_snapshot(
                 f"Mainnet read-only scan requires {settings.api_key_env}; no request was made.",

@@ -63,6 +63,23 @@ def test_discovery_rejects_invalid_explicit_decimal_precision(precision):
     assert discover_markets(payloads=[payload]) == []
 
 
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        ({"market_limit": 10_001}, "market_limit"),
+        ({"page_size": 101}, "page_size"),
+        ({"market_limit": 2, "markets_per_cycle": 3}, "markets_per_cycle"),
+    ],
+)
+def test_scanner_rejects_limits_above_the_global_bounds_before_discovery(options, message):
+    class MustNotDiscover:
+        def list_markets(self, limit=100):
+            pytest.fail("invalid scan limits reached market discovery")
+
+    with pytest.raises(ValueError, match=message):
+        scan_market_quality(MustNotDiscover(), **options)
+
+
 def test_scanner_emits_non_directional_market_quality_signals():
     adapter = FakeAdapter([market(1, title="BNB above"), market(2, title="different title")])
     result = scan_market_quality(adapter, markets_per_cycle=10)
@@ -72,6 +89,20 @@ def test_scanner_emits_non_directional_market_quality_signals():
     assert len(result.signals) == 2
     assert all(signal.quality_score > 0 for signal in result.signals)
     assert all(signal.as_dict()["directional_recommendation"] is None for signal in result.signals)
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"id": 501, "underlying": "BNB"},
+        {"id": 502, "underlying": "BNB", "status": "OPEN", "isResolved": "true"},
+        {"id": 503, "underlying": "BNB", "status": "OPEN", "isActive": 0},
+    ],
+)
+def test_discovery_fails_closed_without_explicit_active_state(payload):
+    from northline.discovery import discover_markets
+
+    assert discover_markets(payloads=[payload]) == []
 
 
 def test_quality_scan_needs_no_settlement_or_relationship_metadata():
