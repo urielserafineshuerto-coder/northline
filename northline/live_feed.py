@@ -114,6 +114,19 @@ class MarketHunterFeed:
                             continue
                         if not mid.is_finite():
                             continue
+
+                        def quote_value(key: str) -> str | None:
+                            raw = book.get(key)
+                            if raw is None:
+                                return None
+                            try:
+                                quote = Decimal(str(raw))
+                            except Exception:
+                                return None
+                            return str(quote) if quote.is_finite() else None
+
+                        best_bid = quote_value("best_bid")
+                        best_ask = quote_value("best_ask")
                         history_key = str(market_id)
                         history = self._price_history.get(history_key)
                         if history is None:
@@ -125,7 +138,9 @@ class MarketHunterFeed:
                         history.append({
                             "timestamp_utc": datetime.fromtimestamp(stamp / 1000, tz=timezone.utc).isoformat(),
                             "market_id": history_key,
+                            "best_bid": best_bid,
                             "mid": str(mid),
+                            "best_ask": best_ask,
                             "underlying": item.get("underlying", ""),
                             "category_slug": item.get("category_slug", ""),
                         })

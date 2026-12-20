@@ -84,7 +84,14 @@ def test_live_feed_caches_market_quality_history_not_trade_history(monkeypatch):
         "summary": {"fetched_at_utc": "2026-12-20T00:00:00Z", "search": {}},
         "markets": [{"market_id": 1, "underlying": "BNB", "category_slug": "crypto"}],
         "signals": [{"signal_id": "quality-1", "market_id": 1, "quality_score": "90", "quality_tier": "high_quality"}],
-        "books": {"1": {"mid": "0.5", "timestamp_ms": stamp}},
+        "books": {
+            "1": {
+                "mid": "0.5",
+                "best_bid": "0.49",
+                "best_ask": "0.51",
+                "timestamp_ms": stamp,
+            }
+        },
         "alerts": [],
     }
     calls = install_fakes(monkeypatch, lambda: snapshot.copy())
@@ -93,6 +100,9 @@ def test_live_feed_caches_market_quality_history_not_trade_history(monkeypatch):
 
     assert result["signal_history"][0]["signal_id"] == "quality-1"
     assert result["price_history"][0]["underlying"] == "BNB"
+    assert result["price_history"][0]["best_bid"] == "0.49"
+    assert result["price_history"][0]["mid"] == "0.5"
+    assert result["price_history"][0]["best_ask"] == "0.51"
     assert "opportunity_history" not in result
     assert "trades" not in result
     assert len(calls) == 1

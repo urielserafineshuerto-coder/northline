@@ -60,6 +60,8 @@ def _book_to_dict(book: OrderBook) -> dict[str, Any]:
         "received_at_ms": book.received_at_ms,
         "yes_bids": [[str(level.price), str(level.shares)] for level in book.bids],
         "yes_asks": [[str(level.price), str(level.shares)] for level in book.asks],
+        "best_bid": str(book.best_bid.price) if book.best_bid is not None else None,
+        "best_ask": str(book.best_ask.price) if book.best_ask is not None else None,
         "mid": str(book.mid) if book.mid is not None else None,
         "spread_bps": str(book.spread_bps) if book.spread_bps is not None else None,
     }

@@ -45,6 +45,16 @@ Design an automated Predict.fun trading system that replaces the current Python 
 - Signing is behind an interface to a separate local signer/HSM process. The Rust strategy/router process never reads a raw private key. Mainnet read API credentials and the signing identity are separate controls.
 - Config defaults: `LIVE_TRADING_ENABLED=false`; no implicit network activity from imports, replay, dashboard start, or tests; unknown protocol, rule, feed, account balance, risk state, or market metadata blocks submission.
 
+## Pack-inspired Rust adaptations
+
+The supplied Python patches are design input only. Their graph/cache, scan-priority, and price-history ideas are carried into the Rust core; their A–E arbitrage `Opportunity`, size ladder, and guaranteed-profit UI are not. This keeps the selected Tier 1/2 strategy separate from an unapproved arbitrage model.
+
+- **Structured relationship graph:** build verified identical/complement edges once per catalog cycle from structured canonical fields, market rules, source IDs, and protocol metadata; titles remain display-only. Cache keys include a fingerprint of all proof-relevant fields, not only market IDs, so an in-place metadata/rules change invalidates the cached graph. A 30-second TTL is the proposed default. Graph edges inform strategy context or cluster grouping but never independently trigger an order.
+- **Urgent plus fair rotating scans:** prioritize bounded sets of recently validated Tier 1/2 source triggers, near-expiry markets, and graph-linked markets (proposed `urgent_tte_threshold_s=1800`, `urgent_quota=25`), then fill remaining slots from the rotating eligible universe. Use one cycle timestamp for TTE calculations, structured timestamps only, stable de-duplication, and aging/rotation within priority classes so persistently hot IDs cannot starve the rest of the universe. Keep full-universe scanning as the default when no slice is configured.
+- **Hot-ID tracking:** maintain a bounded TTL/recency structure for recently triggered or reviewed market IDs, not a profit-ranked opportunity set. Expire old entries deterministically; do not evict IDs by arbitrary set iteration order. Report hot IDs considered and graph-linked markets in scan diagnostics.
+- **Read-only price history/heartbeat:** retain bounded session history (proposed 480 samples per market) with UTC timestamp, market ID, midpoint, best bid/ask, spread, venue/receive timestamps, and structured market metadata. The Streamlit presentation may show a bid/ask envelope, age/staleness state, and sample-by-scan history, clearly labeled as polling history rather than continuous WebSocket data. This chart is observation only: no direction label, forecast, execution claim, or order control.
+- **No size ladder in this adaptation:** size ladders and `guaranteed_profit`/`net_edge_bps` displays belong to the supplied arbitrage-opportunity model and are excluded from the selected Tier 1/2 interface until separately specified and approved.
+
 ## Tier 1/2 strategy boundary
 
 - **Tier 1 candidate:** event is over and an authoritative, deterministic source confirms the exact market outcome; the market rules have an explicit, unambiguous cutoff and source; no dispute, feed-health issue, or unresolved exception is present.
@@ -93,6 +103,8 @@ Design an automated Predict.fun trading system that replaces the current Python 
 - Confirm the operator's risk-capital measurement source and whether unavailable/unreconciled collateral should block all orders (proposed: yes).
 - Confirm the required Mainnet-shadow duration and measurable acceptance criteria (proposed: 30 days and zero unresolved state desynchronizations).
 - Decide whether post-only GTD only is acceptable for the initial canary (proposed: yes; no takers/IOC/FOK).
+- Resolve the conflicting execution scope: the supplied patch says paper-only is locked, while the earlier selected Rust design allows a future gated live phase. Until explicitly resolved, implementation and verification remain offline/paper/shadow-only; no Mainnet order submission is implemented or enabled.
+- Define how the supplied hard gates `min_net_edge_bps >= 100` and `settlement_confidence == 1.0` map to Tier 1/2 intents. Do not relax either value; the current Tier 1/2 outline has no validated edge estimator or scenario-confidence calculation, so these gates remain fail-closed until a deterministic, typed definition is approved.
 
 ## Builder self-check
 

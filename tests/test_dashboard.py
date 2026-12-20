@@ -1,7 +1,24 @@
 """Dashboard data + adapter sanitizer tests."""
 
 from northline.adapters.predict_fun import PredictFunReadOnlyAdapter, sanitize_api_key
-from northline.dashboard_data import run_dashboard_simulation
+from northline.dashboard_data import _book_to_dict, run_dashboard_simulation
+from northline.orderbook import OrderBook, PriceLevel
+from decimal import Decimal
+
+
+def test_book_snapshot_includes_best_bid_ask_for_read_only_history():
+    book = OrderBook(
+        market_id=17,
+        bids=(PriceLevel(Decimal("0.49"), Decimal("100")),),
+        asks=(PriceLevel(Decimal("0.51"), Decimal("120")),),
+        timestamp_ms=1_800_000_000_000,
+    )
+
+    snapshot = _book_to_dict(book)
+
+    assert snapshot["best_bid"] == "0.49"
+    assert snapshot["mid"] == "0.50"
+    assert snapshot["best_ask"] == "0.51"
 
 
 def test_sanitize_api_key():
