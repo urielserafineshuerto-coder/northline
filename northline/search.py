@@ -35,7 +35,7 @@ class SearchResult:
     def diagnostics(self) -> dict[str, Any]:
         return {
             "markets_listed": self.listed_count,
-            "eligible_bnb_markets": self.eligible_count,
+            "eligible_markets": self.eligible_count,
             "markets_scanned": self.scanned_count,
             "scan_offset": self.scan_offset,
             "next_scan_offset": self.next_scan_offset,
@@ -54,11 +54,12 @@ def search_opportunities(
     page_size: int = 100,
     markets_per_cycle: int = 100,
     scan_offset: int = 0,
+    allowed_assets: tuple[str, ...] = ("*",),
 ) -> SearchResult:
     """Paginate the market directory and scan a rotating book slice.
 
     The adapter keeps a short per-session universe cache; orderbooks are
-    refreshed every cycle. Only explicit structured BNB metadata is accepted.
+    refreshed every cycle. Only explicitly structured asset metadata is accepted.
     """
     if market_limit <= 0 or page_size <= 0 or markets_per_cycle <= 0:
         raise ValueError("market limits must be positive")
@@ -74,7 +75,13 @@ def search_opportunities(
         market.underlying or "unclassified"
         for market in (from_market_payload(payload) for payload in listed)
     )
-    eligible = discover_markets(adapter, min_liquidity_usd=Decimal("0"), limit=market_limit, payloads=listed)
+    eligible = discover_markets(
+        adapter,
+        min_liquidity_usd=Decimal("0"),
+        limit=market_limit,
+        payloads=listed,
+        allowed_assets=allowed_assets,
+    )
     discovery_elapsed_ms = (time.perf_counter() - discovery_started) * 1000
     if not eligible:
         return SearchResult(

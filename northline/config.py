@@ -1,9 +1,9 @@
 """Safety configuration for the current paper-only Northline build.
 
-The current application enforces assets == ("BNB",),
-allowed_venue == "predict.fun", and paper_only is True. The policy permits
-future guarded live execution, but this build has no live order path; changing
-these locks is not a live-trading implementation.
+The application is locked to Predict.fun and paper execution. Asset scope is
+configurable: ("*",) means all markets with an explicit structured asset
+symbol; an explicit tuple restricts discovery to those symbols. This build
+has no live order path; changing asset scope does not enable trading.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ class SafetyViolationError(ValueError):
 class Settings:
     """Immutable engine settings with hard safety locks."""
 
-    assets: tuple[str, ...] = ("BNB",)
+    assets: tuple[str, ...] = ("*",)
     allowed_venue: str = "predict.fun"
     paper_only: bool = True
     mode: str = "replay"
@@ -56,10 +56,25 @@ class Settings:
     max_staleness_ms: float = 2500.0
 
     def __post_init__(self) -> None:
-        if tuple(self.assets) != ("BNB",):
+        if isinstance(self.assets, (str, bytes)):
+            raise SafetyViolationError("assets must be a sequence of symbols, not a string")
+        try:
+            if any(not isinstance(asset, str) for asset in self.assets):
+                raise SafetyViolationError("each configured asset must be a string symbol")
+            assets = tuple(asset.strip().upper() for asset in self.assets)
+        except TypeError as exc:
+            raise SafetyViolationError("assets must be a non-empty sequence of symbols") from exc
+        if not assets:
+            raise SafetyViolationError("assets must contain '*' or at least one structured asset symbol")
+        if assets != ("*",) and (
+            "*" in assets
+            or len(set(assets)) != len(assets)
+            or any(not asset.isalnum() for asset in assets)
+        ):
             raise SafetyViolationError(
-                f"Asset lock breached: assets must be ('BNB',), got {self.assets!r}"
+                "assets must be ('*',) or unique alphanumeric symbols without wildcards"
             )
+        object.__setattr__(self, "assets", assets)
         if self.allowed_venue != "predict.fun":
             raise SafetyViolationError(
                 f"Venue lock breached: allowed_venue must be 'predict.fun', "
@@ -143,8 +158,10 @@ def load_settings(path: str | Path | None = None) -> Settings:
     ob = raw.get("orderbook", {})
     storage = raw.get("storage", {})
 
-    assets_raw = safety.get("assets", ["BNB"])
-    assets = tuple(str(a).upper() for a in assets_raw)
+    assets_raw = safety.get("assets", ["*"])
+    if not isinstance(assets_raw, list) or any(not isinstance(asset, str) for asset in assets_raw):
+        raise SafetyViolationError("safety.assets must be an array of string symbols")
+    assets = tuple(assets_raw)
     return Settings(
         assets=assets,
         allowed_venue=str(safety.get("allowed_venue", "predict.fun")),

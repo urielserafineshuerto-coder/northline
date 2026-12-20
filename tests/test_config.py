@@ -1,20 +1,26 @@
-"""Safety-lock tests: BNB-only, predict.fun-only, paper-only."""
+"""Safety tests: configurable structured assets, Predict.fun-only, paper-only."""
 
 import pytest
 
 from northline.config import SafetyViolationError, Settings, default_settings, load_settings
 
 
-def test_defaults_locked():
-    s = default_settings()
-    assert s.assets == ("BNB",)
-    assert s.allowed_venue == "predict.fun"
-    assert s.paper_only is True
+def test_defaults_scan_all_structured_assets_with_safety_locks():
+    settings = default_settings()
+    assert settings.assets == ("*",)
+    assert settings.allowed_venue == "predict.fun"
+    assert settings.paper_only is True
 
 
-def test_asset_lock():
-    with pytest.raises(SafetyViolationError):
-        Settings(assets=("BNB", "BTC"))
+def test_explicit_asset_allowlist_is_normalized_and_supported():
+    settings = Settings(assets=("btc", "ETH", "BNB"))
+    assert settings.assets == ("BTC", "ETH", "BNB")
+
+
+def test_asset_scope_rejects_empty_duplicate_or_mixed_wildcard():
+    for assets in ((), ("BTC", "BTC"), ("*", "BTC"), ("BTC/USD",)):
+        with pytest.raises(SafetyViolationError):
+            Settings(assets=assets)
 
 
 def test_venue_lock():
@@ -28,9 +34,9 @@ def test_paper_only_lock():
 
 
 def test_load_settings_from_repo_config():
-    s = load_settings("config.default.toml")
-    assert s.assets == ("BNB",)
-    assert s.paper_only is True
+    settings = load_settings("config.default.toml")
+    assert settings.assets == ("*",)
+    assert settings.paper_only is True
 
 
 def test_minimum_net_edge_is_one_percent_and_cannot_be_lowered():

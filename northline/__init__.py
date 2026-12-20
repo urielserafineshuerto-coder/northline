@@ -1,4 +1,4 @@
-"""Northline 2.0 — paper-only BNB arbitrage engine for Predict.fun."""
+"""Northline 2.0 — paper-only structured-asset scanner for Predict.fun."""
 
 from northline.config import SafetyViolationError, Settings, load_settings
 

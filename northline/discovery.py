@@ -19,21 +19,37 @@ def discover_markets(
     min_liquidity_usd: Decimal = ZERO,
     limit: int = 100,
     payloads: list[dict[str, Any]] | None = None,
+    allowed_assets: tuple[str, ...] = ("*",),
 ) -> list[CanonicalMarket]:
-    """Return active, explicitly tagged BNB markets with sufficient liquidity.
+    """Return active markets with structured asset metadata.
 
-    Market titles are display-only and never inspected. If liquidity fields
-    are missing they are not guessed from price values; the resting depth
-    checks in the orderbook scanner remain the execution-quality gate.
+    ``("*",)`` accepts any explicitly identified underlying; an explicit tuple
+    restricts discovery to those symbols. Market titles are display-only and
+    never inspected. Missing asset identity is rejected, never inferred.
     """
     if payloads is None:
         if adapter is None:
             raise ValueError("an adapter or pre-fetched payloads is required")
         payloads = adapter.list_markets(limit=limit)
+    if isinstance(allowed_assets, (str, bytes)):
+        raise ValueError("allowed_assets must be a symbol sequence, not a string")
+    scope = tuple(str(asset).strip().upper() for asset in allowed_assets)
+    if not scope or (
+        scope != ("*",)
+        and (
+            "*" in scope
+            or len(set(scope)) != len(scope)
+            or any(not asset.isalnum() for asset in scope)
+        )
+    ):
+        raise ValueError("allowed_assets must be ('*',) or a unique explicit symbol list")
     markets: list[CanonicalMarket] = []
     for payload in payloads:
         market = from_market_payload(payload)
-        if market.market_id <= 0 or market.underlying.strip().upper() != "BNB":
+        underlying = market.underlying.strip().upper()
+        if market.market_id <= 0 or not underlying:
+            continue
+        if scope != ("*",) and underlying not in scope:
             continue
         if not _is_open_market(payload):
             continue

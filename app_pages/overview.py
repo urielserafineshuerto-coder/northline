@@ -30,19 +30,19 @@ paper_pnl = sum((float_or_zero(t.get("pnl")) for t in trades if isinstance(t, di
 bankroll = float_or_zero(st.session_state.get("paper_bankroll", 300))
 exposure = float_or_zero(risk.get("exposure"))
 market_count = (
-    search.get("eligible_bnb_markets", len(markets))
+    search.get("eligible_markets", len(markets))
     if category_filter == "All"
     else len(markets)
 )
 
 st.title("Market overview", anchor=False)
-st.caption(f"{category_filter} category · Predict.fun · paper-only scanner · engine scope remains BNB-only")
+st.caption(f"{category_filter} category · Predict.fun only · paper-only scanner · structured asset metadata required")
 
 if summary.get("error"):
     st.warning(summary["error"], icon=":material/wifi_off:")
 
 k1, k2, k3, k4 = st.columns(4)
-k1.metric("BNB markets", market_count, help="Active markets with explicit BNB metadata")
+k1.metric("Eligible markets", market_count, help="Active markets with explicit structured asset metadata")
 k2.metric("Verified opportunities", verified_count, help="Candidates that pass settlement proof and risk buffers")
 k3.metric("Paper net P&L", format_usd(paper_pnl, signed=True), delta=f"{paper_pnl / bankroll * 100:.2f}% of bankroll" if bankroll else None)
 k4.metric("Paper exposure", format_usd(exposure), delta=f"of {format_usd(bankroll)} bankroll")
@@ -116,5 +116,5 @@ with right:
         if risk.get("kill_switch"):
             st.error("Paper risk kill switch is engaged.", icon=":material/gpp_bad:")
         else:
-            st.success("Paper-only · BNB-only · Predict.fun-only", icon=":material/shield:")
+            st.success("Paper-only · structured assets · Predict.fun-only", icon=":material/shield:")
         st.caption("Every candidate is depth-aware and settlement-proved. No wallet, signing, or live order submission is present.")

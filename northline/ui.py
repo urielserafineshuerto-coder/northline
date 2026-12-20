@@ -85,6 +85,6 @@ def market_category(market: dict[str, Any]) -> str:
         return "Sports"
     if any(term in slug for term in ("crypto", "token", "digital-asset")):
         return "Crypto"
-    if str(market.get("underlying", "")).strip().upper() == "BNB":
+    if str(market.get("underlying", "")).strip():
         return "Crypto"
     return "Other"

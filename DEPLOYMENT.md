@@ -1,6 +1,6 @@
 # Northline 2.0 — Easy Access & Cloud Deployment Guide
 
-The current Northline 2.0 application is **paper-only** (`paper_only = True`), **BNB-only** (`assets = ("BNB",)`), and locked to **`predict.fun`**. The project policy permits a future guarded-live implementation, but no live order creation, cancellation, signing, or fund movement exists today. Live mode reads Predict.fun listings and order books only; Dry Run simulates fills and fees on paper. Do not treat API-key entry as trading authorization. See [RISK_CONTROLS.md](RISK_CONTROLS.md) for the guardrails required before any future live execution is considered.
+The current Northline 2.0 application is **paper-only** (`paper_only = True`) and locked to **`predict.fun`**. By default, `assets = ["*"]` scans markets with explicit structured asset metadata; titles are never used to infer assets. The project policy permits a future guarded-live implementation, but no live order creation, cancellation, signing, or fund movement exists today. Live mode reads Predict.fun listings and order books only; Dry Run simulates fills and fees on paper. Do not treat API-key entry as trading authorization. See [RISK_CONTROLS.md](RISK_CONTROLS.md) for the guardrails required before any future live execution is considered.
 
 ---
 
@@ -18,7 +18,7 @@ Double-click **`start_dashboard_local.bat`** (or run `.\start_dashboard_local.ps
 
 You can connect your read-only `PREDICT_FUN_API_KEY` in any of three ways:
 
-1. **Sidebar session input (fastest for testing):** Open the dashboard and paste your key into **Live Predict.fun read-only feed -> Read-only API key (session only)** in the left sidebar. The dashboard **automatically switches** to **`Live Read-Only`** mode and loads live `https://api.predict.fun/v1` BNB prices and order books into the **Live trading & orderbook** view. The key stays strictly in your current browser session memory (never written to disk, URLs, or `os.environ`).
+1. **Sidebar session input (fastest for testing):** Open the dashboard and paste your key into **Live Predict.fun read-only feed -> Read-only API key (session only)** in the left sidebar. The dashboard **automatically switches** to **`Live Read-Only`** mode and loads live `https://api.predict.fun/v1` market listings and eligible order books into the **Live trading & orderbook** view. The key stays strictly in your current browser session memory (never written to disk, URLs, or `os.environ`).
 2. **Local `.streamlit/secrets.toml`:** Copy `.streamlit/secrets.toml.example` to `.streamlit/secrets.toml` and set `PREDICT_FUN_API_KEY = "..."`.
 3. **Environment variable:** Set `PREDICT_FUN_API_KEY` in your shell before launching.
 

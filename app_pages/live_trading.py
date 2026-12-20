@@ -52,7 +52,7 @@ if category_filter != "All":
 
 if not books:
     if category_filter == "Sports":
-        st.info("Sports are visible as a category filter, but non-BNB markets are excluded by the locked scanner scope.", icon=":material/sports:")
+        st.info("Sports/event markets without an explicitly structured underlying asset are excluded from this asset scanner.", icon=":material/sports:")
     if summary.get("error"):
         st.warning(summary["error"], icon=":material/wifi_off:")
     st.info("No orderbooks are available. Choose Deterministic replay or select Live Read-Only / Live Dry Run. Mainnet requires a securely configured API key; Predict documents Testnet REST reads as keyless.", icon=":material/menu_book:")

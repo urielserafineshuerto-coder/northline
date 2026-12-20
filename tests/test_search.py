@@ -48,15 +48,15 @@ def test_scanner_finds_verified_cross_market_opportunity():
     assert result.opportunities[0].strategy == "C"
 
 
-def test_scanner_restricts_to_explicit_active_bnb_markets():
+def test_scanner_accepts_all_structured_assets_but_rejects_unstructured_and_closed_markets():
     adapter = FakeAdapter([
         market(1), market(2, underlying="ETH"),
         market(3, status="RESOLVED"),
         {"id": 4, "title": "BNB in title only"},
     ])
     result = search_opportunities(adapter)
-    assert [m.market_id for m in result.markets] == [1]
-    assert adapter.book_calls == [1]
+    assert [m.market_id for m in result.markets] == [1, 2]
+    assert adapter.book_calls == [1, 2]
 
 
 def test_canonical_market_parses_predict_fee_rate_as_decimal():
@@ -106,6 +106,19 @@ def test_discovery_supports_snake_case_structured_feed_symbol():
     assert discovered[0].underlying == "BNB"
 
 
+def test_discovery_supports_structured_asset_field_aliases_and_compact_feed_pairs():
+    from northline.discovery import discover_markets
+
+    payloads = [
+        {"id": 91, "status": "OPEN", "asset_symbol": "SOL"},
+        {"id": 92, "status": "OPEN", "variant_data": {"price_feed_symbol": "BINANCE:XRPUSDT"}},
+    ]
+    discovered = discover_markets(payloads=payloads)
+    assert [(market.market_id, market.underlying) for market in discovered] == [
+        (91, "SOL"), (92, "XRP"),
+    ]
+
+
 def test_discovery_keeps_predict_statuses_that_still_accept_orders():
     from northline.discovery import discover_markets
 
@@ -115,7 +128,7 @@ def test_discovery_keeps_predict_statuses_that_still_accept_orders():
         assert [m.market_id for m in discover_markets(payloads=[payload])] == [90]
 
 
-def test_discovery_rejects_non_bnb_crypto_and_non_open_trading_status():
+def test_explicit_asset_allowlist_rejects_other_assets_and_non_open_markets():
     from northline.discovery import discover_markets
 
     payloads = [
@@ -124,15 +137,15 @@ def test_discovery_rejects_non_bnb_crypto_and_non_open_trading_status():
         {"id": 78, "status": "REGISTERED", "tradingStatus": "PAUSED",
          "variantData": {"priceFeedSymbol": "BNB/USD"}},
     ]
-    assert discover_markets(payloads=payloads) == []
+    assert discover_markets(payloads=payloads, allowed_assets=("BNB",)) == []
 
 
-def test_search_reports_structured_assets_when_no_bnb_markets_match():
+def test_search_reports_asset_counts_when_configured_allowlist_has_no_match():
     adapter = FakeAdapter([
         {"id": 1, "status": "OPEN", "variant_data": {"price_feed_symbol": "BTC/USD"}},
         {"id": 2, "status": "OPEN", "title": "BNB market title is not structured metadata"},
     ])
-    result = search_opportunities(adapter)
+    result = search_opportunities(adapter, allowed_assets=("BNB",))
     diagnostics = result.diagnostics()
     assert result.listed_count == 2
     assert result.eligible_count == 0
@@ -178,7 +191,7 @@ def test_scanner_chunks_batched_orderbooks_at_documented_limit():
 
 
 def test_empty_universe_returns_empty_result():
-    result = search_opportunities(FakeAdapter([market(1, underlying="ETH")]))
+    result = search_opportunities(FakeAdapter([market(1, underlying="ETH")]), allowed_assets=("BNB",))
     assert result.eligible_count == 0
     assert result.books == {}
     assert result.opportunities == ()
@@ -228,7 +241,7 @@ def test_live_snapshot_uses_automated_search_without_order_submission(monkeypatc
         rest_base_url="https://api-testnet.predict.fun",
         api_key="mock-test-key",
     )
-    assert snapshot["summary"]["search"]["eligible_bnb_markets"] == 2
+    assert snapshot["summary"]["search"]["eligible_markets"] == 2
     assert snapshot["summary"]["search"]["markets_scanned"] == 2
     assert len(snapshot["opportunities"]) == 1
     assert snapshot["trades"] == []

@@ -1,16 +1,16 @@
 # AGENTS.md — Northline 2.0 Project Policy
 
-**Revision:** 2026-12-19 (owner-authorized replacement)
+**Revision:** 2026-12-19 (owner-authorized replacement; structured multi-asset scope)
 
-Northline is a BNB-only Predict.fun market scanner and execution system. Correctness, capital protection, and an explicit operator decision take precedence over automation convenience. Live execution may be developed for future use, but it is disabled by default and must satisfy the controls below before any order can be submitted.
+Northline is a structured multi-asset Predict.fun market scanner and execution system. Correctness, capital protection, and an explicit operator decision take precedence over automation convenience. Live execution may be developed for future use, but it is disabled by default and must satisfy the controls below before any order can be submitted.
 
 ## 1. Venue, Asset, and Execution Modes
 
-- **Asset scope:** `Settings.assets` remains exactly `("BNB",)`. Do not add other assets or multi-asset overrides without a separate owner-approved policy revision.
+- **Asset scope:** `Settings.assets == ("*",)` means scan any Predict.fun market with a valid, explicitly structured asset symbol; a configured symbol tuple is an optional narrower allowlist. Never infer assets from titles or free text. Do not add venues.
 - **Venue scope:** `Settings.allowed_venue` remains exactly `"predict.fun"`. Do not add other venues.
 - **Default mode:** replay/paper mode is the default. Live order execution must be disabled unless the operator explicitly enables it for the current authenticated session and the live-trading environment flag is enabled.
 - **No implicit enablement:** entering an API key, selecting Live Read-Only, starting the dashboard, loading a saved URL, or refreshing a page must never enable live execution. Live Dry Run remains non-writing.
-- **Explicit confirmation:** before each live session begins, show the venue, BNB scope, bankroll, per-trade limits, fee/slippage assumptions, and kill-switch state. Require a separate, non-query-string confirmation. The live-enable state expires when the session ends or configuration changes.
+- **Explicit confirmation:** before each live session begins, show the venue, configured asset scope, bankroll, per-trade limits, fee/slippage assumptions, and kill-switch state. Require a separate, non-query-string confirmation. The live-enable state expires when the session ends or configuration changes.
 - **Kill switch:** provide an immediate control that blocks new orders, stops automated strategies, and visibly reports any outstanding order state. The system must fail closed if its state is unknown.
 - **Trading API scope:** order creation and cancellation may only be added behind the above controls, authenticated-user authorization, test coverage, and an explicit operator action. No background execution is permitted while live enablement is absent.
 

@@ -312,6 +312,7 @@ def _live_snapshot(
             page_size=100,
             markets_per_cycle=100,
             scan_offset=search_offset,
+            allowed_assets=settings.assets,
         )
         markets = list(search.markets)
         books = search.books

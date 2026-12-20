@@ -52,6 +52,12 @@ def _dec_or_none(value: Any) -> Decimal | None:
         return None
 
 
+_COMMON_ASSET_SYMBOLS = {
+    "ADA", "AVAX", "BCH", "BNB", "BTC", "BUSD", "DOGE", "DOT", "ETH", "FDUSD",
+    "LINK", "LTC", "NEAR", "SHIB", "SOL", "TON", "TRX", "USDC", "USDT", "XRP",
+}
+
+
 def _normalize_asset_symbol(value: Any) -> str:
     """Normalize an explicit asset or price-feed pair, never free text."""
     if not isinstance(value, str) or not value.strip():
@@ -62,13 +68,15 @@ def _normalize_asset_symbol(value: Any) -> str:
         if separator in symbol:
             return "".join(char for char in symbol.split(separator, 1)[0] if char.isalnum())
     compact = "".join(char for char in symbol if char.isalnum())
-    if compact in {"BNB", "BTC", "ETH"}:
+    if compact in _COMMON_ASSET_SYMBOLS:
         return compact
-    # Compact BASEQUOTE feeds have an ambiguous USD/BUSD suffix, so only
-    # map explicitly supported base tickers rather than guessing a split.
-    for base in ("BNB", "BTC", "ETH"):
-        if compact.startswith(base) and compact[len(base):] in {"USD", "USDT", "USDC", "BUSD"}:
-            return base
+    # BUSD overlaps the suffix of some USD pairs; prefer it only when the
+    # resulting base is a familiar ticker, then parse other common quotes.
+    if compact.endswith("BUSD") and compact[:-4] in _COMMON_ASSET_SYMBOLS:
+        return compact[:-4]
+    for quote in ("USDT", "USDC", "FDUSD", "TUSD", "USD"):
+        if compact.endswith(quote) and len(compact) > len(quote):
+            return compact[:-len(quote)]
     return compact
 
 
@@ -79,9 +87,20 @@ def _structured_underlying(data: dict[str, Any]) -> str:
     documented camelCase fields and equivalent snake_case serialization, but
     never use titles or free-form descriptions to identify the asset.
     """
-    direct = _normalize_asset_symbol(data.get("underlying", data.get("symbol", "")))
-    if direct:
-        return direct
+    for key in (
+        "underlying", "underlyingAsset", "underlying_asset", "asset",
+        "assetSymbol", "asset_symbol", "symbol",
+    ):
+        value = data.get(key)
+        if isinstance(value, dict):
+            value = next(
+                (value.get(field) for field in ("symbol", "ticker", "code")
+                 if isinstance(value.get(field), str) and value.get(field).strip()),
+                "",
+            )
+        direct = _normalize_asset_symbol(value)
+        if direct:
+            return direct
 
     candidates: list[dict[str, Any]] = []
     for key in ("variantData", "variantDetails", "variant_data", "variant_details"):
@@ -95,7 +114,10 @@ def _structured_underlying(data: dict[str, Any]) -> str:
         symbol = next(
             (
                 candidate.get(key)
-                for key in ("priceFeedSymbol", "price_feed_symbol", "symbol")
+                for key in (
+                    "priceFeedSymbol", "price_feed_symbol", "baseAsset", "base_asset",
+                    "underlying", "asset", "assetSymbol", "asset_symbol", "symbol", "ticker",
+                )
                 if isinstance(candidate.get(key), str) and candidate.get(key).strip()
             ),
             "",

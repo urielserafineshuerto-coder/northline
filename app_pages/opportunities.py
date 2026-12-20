@@ -45,7 +45,7 @@ st.caption(
 if search:
     st.caption(
         f"Automated search · {search.get('markets_scanned', 0)} books scanned · "
-        f"{search.get('eligible_bnb_markets', 0)} eligible BNB markets · "
+        f"{search.get('eligible_markets', 0)} eligible structured-asset markets · "
         f"rotation {search.get('scan_offset', 0)} → {search.get('next_scan_offset', 0)}"
     )
 

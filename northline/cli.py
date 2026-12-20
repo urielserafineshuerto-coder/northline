@@ -53,7 +53,7 @@ def _cmd_reset_ledger(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="northline", description="Northline 2.0 BNB scanner and paper simulator")
+    parser = argparse.ArgumentParser(prog="northline", description="Northline 2.0 Predict.fun scanner and paper simulator")
     sub = parser.add_subparsers(dest="command", required=True)
     p_sim = sub.add_parser("run-sim", help="Run offline BNB scenario suite")
     p_sim.add_argument("--in-memory", action="store_true", help="Run without touching disk")

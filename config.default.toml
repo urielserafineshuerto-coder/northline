@@ -1,9 +1,10 @@
 # Northline 2.0 safe-by-default configuration.
-# Safety locks (venue, assets, paper_only) CANNOT be loosened at runtime.
+# Venue and paper-only locks cannot be loosened. assets=["*"] scans any market
+# with an explicit structured asset symbol; use a list to restrict the universe.
 
 [safety]
 allowed_venue = "predict.fun"
-assets = ["BNB"]
+assets = ["*"]
 paper_only = true
 
 [predict_fun]

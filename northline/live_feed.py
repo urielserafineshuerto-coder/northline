@@ -139,7 +139,7 @@ class LiveArbitrageFeed:
                             continue
                         market_categories = [
                             str(market_metadata.get(str(mid), {}).get("category_slug", ""))
-                            or ("crypto" if str(market_metadata.get(str(mid), {}).get("underlying", "")).upper() == "BNB" else "")
+                            or ("crypto" if str(market_metadata.get(str(mid), {}).get("underlying", "")).strip() else "")
                             for mid in opportunity.get("market_ids", [])
                         ]
                         self._recent_opportunities[opportunity_id] = {

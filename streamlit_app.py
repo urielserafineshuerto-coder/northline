@@ -1,6 +1,6 @@
-"""Northline 2.0 — Multipage Streamlit entrypoint (paper-only BNB arbitrage monitor).
+"""Northline 2.0 — Multipage Streamlit entrypoint (paper-only Predict.fun market monitor).
 
-Safety locks (see AGENTS.md): BNB-only, predict.fun-only, paper-only.
+Safety locks (see AGENTS.md): structured assets only, predict.fun-only, paper-only.
 This module is a thin UI shell — all pricing, fee, and risk math lives in
 the ``northline`` engine package and must use ``Decimal`` internally.
 The ``float`` bankroll value below is a display-widget boundary only.
@@ -103,7 +103,7 @@ REFRESH_MAP: dict[str, float] = {
 SIMULATION_CACHE_TTL_S = 60
 
 st.set_page_config(
-    page_title="Northline — BNB Market Monitor",
+    page_title="Northline — Predict.fun Market Monitor",
     page_icon=":material/analytics:",
     layout="wide",
 )
@@ -334,13 +334,13 @@ if _auth_configured() and not _is_logged_in():
 # ---------------------------------------------------------------------------
 _PAGE_DEFS: list[tuple[str, str, str, str]] = [
     ("app_pages/overview.py", "Overview", ":material/dashboard:",
-     "Certified paper KPIs, trade PnL vs locked capital, and BNB market depth."),
+     "Paper KPIs, trade PnL vs locked capital, and structured-asset market depth."),
     ("app_pages/live_trading.py", "Live trading & orderbook", ":material/candlestick_chart:",
-     "Live Predict.fun BNB prices, dual YES/NO orderbook depth, and isolated paper dry-run previews."),
+     "Live Predict.fun structured-asset prices, dual YES/NO orderbook depth, and isolated paper dry-run previews."),
     ("app_pages/opportunities.py", "Opportunities", ":material/bolt:",
      "Executed paper arbitrage trades with right-side inspection drawer and ranked candidates."),
     ("app_pages/markets.py", "Markets", ":material/storefront:",
-     "Monitored Predict.fun BNB markets, order-book depth ladders, and canonical proofs."),
+     "Monitored Predict.fun markets with structured asset metadata, order-book depth ladders, and canonical proofs."),
     ("app_pages/risk.py", "Risk", ":material/shield:",
      "Paper bankroll, per-market exposure, and live circuit-breaker health."),
     ("app_pages/audit_ledger.py", "Audit ledger", ":material/receipt_long:",
@@ -371,7 +371,7 @@ with st.sidebar:
     st.markdown("**Northline 2.0 control panel**")
     st.markdown(
         ":green-badge[:material/shield_lock: Paper-only] "
-        ":blue-badge[:material/token: BNB only] "
+        ":blue-badge[:material/token: Structured assets] "
         ":violet-badge[:material/verified: predict.fun]"
     )
     st.caption("All safety locks active. Zero private keys or live order submission.")
@@ -385,7 +385,7 @@ with st.sidebar:
             value=300,
             step=50,
             key="paper_bankroll",
-            help="Simulated paper capital allocated across Predict.fun BNB opportunities.",
+            help="Simulated paper capital allocated across the configured Predict.fun asset scope.",
         )
         auto_refresh = st.segmented_control(
             "Auto-refresh",
@@ -393,7 +393,7 @@ with st.sidebar:
             default="5s",
             required=True,
             key="auto_refresh",
-            help="Refreshes the read-only market search. REST polling is rate-limited and rotates through BNB markets; no orders are sent.",
+            help="Refreshes the read-only market search. REST polling is rate-limited and rotates through eligible structured-asset markets; no orders are sent.",
         )
         st.button(
             "Refresh data now",
@@ -555,7 +555,7 @@ if auto_refresh in REFRESH_MAP and active_mode in {"Live Read-Only", "Live Dry R
         scan_badge = ":green-badge[:material/search: Automated market search]"
         st.caption(
             f"{scan_badge} ({auto_refresh}) · {fs.get('ws_status', 'REST polling')} · "
-            f"BNB markets: **{search.get('eligible_bnb_markets', 0)}** · "
+            f"Eligible markets: **{search.get('eligible_markets', 0)}** · "
             f"Scanned: **{search.get('markets_scanned', fs.get('ws_ticks', 0))}** · "
             f"Verified opportunities: **{fs.get('verified_relationships', 0)}** · "
             f"Updated: `{fs.get('fetched_at_utc', '—')}`"
@@ -599,7 +599,7 @@ else:
     st.caption(
         f"Active view: **{active_mode}** · **{filter_summary}** · "
         f"Snapshot: `{_safe_summary(snapshot).get('fetched_at_utc', '—')}` · "
-        f"Locked scope: `BNB` on `predict.fun` (`paper_only=True`)"
+        f"Scope: structured assets on `predict.fun` (`paper_only=True`)"
     )
 
 summary = _safe_summary(snapshot)

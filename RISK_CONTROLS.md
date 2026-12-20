@@ -1,6 +1,6 @@
 # Risk-management controls and current implementation boundary
 
-**Scope:** BNB markets on Predict.fun only. This is engineering guidance, not legal advice or a claim of regulatory compliance. No jurisdiction-specific assessment has been performed.
+**Scope:** Structured-asset markets on Predict.fun only. This is engineering guidance, not legal advice or a claim of regulatory compliance. No jurisdiction-specific assessment has been performed.
 
 ## Research basis
 
@@ -12,7 +12,7 @@ These sources inform prudent technical safeguards only; they do not establish th
 
 ## Current application state
 
-- `Settings` still hard-locks BNB, Predict.fun, and `paper_only=True`. This is intentionally stricter than the policy's permission to develop a future guarded-live mode.
+- `Settings` hard-locks Predict.fun and `paper_only=True`. `assets=["*"]` accepts any market with explicit structured asset metadata; an explicit configured tuple narrows discovery. No asset is inferred from a title.
 - Predict.fun integration is read-only. The application has no order submission/cancellation, wallet authorization, signing, or fund movement path. “Live” is read-only data; “Live Dry Run” is paper simulation.
 - Existing Decimal profitability thresholds, observed executable-depth checks, exact fee logic, and configured paper risk limits remain in place. The risk manager now validates unhedged notional when supplied, rejects invalid market IDs and fill attempts that fail its limits, synchronizes state updates, and exposes a latched kill-switch operation for its in-process risk state.
 - That in-process paper risk manager is **not** an atomic live-order reservation service. The dashboard's kill state is not a live venue kill switch because there is no live order path. Do not describe the current build as live-ready or protected by an operational venue kill switch.
@@ -21,7 +21,7 @@ These sources inform prudent technical safeguards only; they do not establish th
 ## Required before any future live order implementation
 
 1. Keep execution off by default behind both a deployment live-enable flag and an authenticated operator's separate per-session, non-query-string confirmation. Expire enablement on session end and configuration change. API-key presence, refresh, startup, URL state, and dry-run must never enable writes.
-2. Before confirmation, display venue and BNB scope, bankroll, per-order/per-market/concurrent/unhedged caps, loss/drawdown limits, fee and slippage assumptions, and kill-switch/outstanding-order state. Unknown state blocks trading.
+2. Before confirmation, display venue and configured asset scope, bankroll, per-order/per-market/concurrent/unhedged caps, loss/drawdown limits, fee and slippage assumptions, and kill-switch/outstanding-order state. Unknown state blocks trading.
 3. Isolate signing behind an approved signer with a narrow Predict.fun-only API, strict schemas, endpoint allowlists, authenticated operator identity, replay protection, and secret-free audit logging. Never expose raw keys to browser/session state or implement arbitrary transaction signing.
 4. Revalidate the complete, current market status, canonical book, fee rate, precision, executable depth, size, settlement proof, and expected net profit immediately before submission. Reject stale, partial, crossed, malformed, unsupported, or uncertain data. Preserve Decimal financial arithmetic, confidence exactly `Decimal("1.0")`, the 100-bps net ROI floor, and the existing dollar-profit floor.
 5. Add a hard order-notional ceiling, per-scan order-count limit, duplicate-order protection, rate limits, bounded retries/timeouts, and atomic risk reservations that aggregate open orders with current positions. Any failed check, API/auth error, rejected/ambiguous order, or unknown outstanding-order/kill-switch state stops new orders.

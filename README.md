@@ -1,12 +1,12 @@
-# Northline 2.0 — BNB-Only Depth-Aware Predict.fun Scanner
+# Northline 2.0 — Depth-Aware Predict.fun Scanner
 
-Predict.fun · **BNB markets exclusively** · Read-only live market data · Paper execution only · Correctness first.
+Predict.fun · **Structured multi-asset markets** · Read-only live market data · Paper execution only · Correctness first.
 
 The owner-authorized project policy permits *future* guarded live execution, but the current application remains paper-only: it has no signing, order creation/cancellation, or fund-movement implementation. The policy permission is not evidence of live-trading readiness.
 
 ## Hard Architectural Guarantees
 
-- **Locked Safety Scope** (`northline/config.py`): `Settings.assets == ("BNB",)`, `allowed_venue == "predict.fun"`, and `paper_only == True` remain enforced in the current build. Any override breaching these raises `SafetyViolationError`.
+- **Locked Safety Scope** (`northline/config.py`): `Settings.allowed_venue == "predict.fun"` and `paper_only == True` remain enforced. `Settings.assets == ("*",)` scans only markets with explicit structured asset metadata; a configured symbol tuple narrows that set. Titles are never used to infer assets.
 - **No Live Execution Path**: `VenueAdapter` and `PredictFunReadOnlyAdapter` contain zero signing, wallet, order-submission, cancellation, or fund-movement code. Live mode means read-only market data; Dry Run means paper simulation against live books.
 - **Risk Fail-Closed Behavior** (`northline/risk.py`): finite Decimal limits, bankroll/opportunity/market/concurrent/unhedged checks, a latched kill switch, and synchronized paper risk-state updates. These checks are not a live-order reservation mechanism.
 - **Shared YES-Indexed Order Book** (`northline/orderbook.py`): Stores indexSet 1 (`YES`) only and derives `NO` by exact `Decimal` complement (`NO_ask = 1 - YES_bid`, `NO_bid = 1 - YES_ask`), enforcing `YES + NO == 1`, rejecting crossed/stale/precision-violating books, treating WS updates as full snapshots, and excluding `settlementsPending` depth.

@@ -24,14 +24,14 @@ visible_ids = {str(m.get("market_id")) for m in visible_markets}
 visible_books = {mid: book for mid, book in books.items() if category_filter == "All" or str(mid) in visible_ids}
 
 st.title("Market monitor", anchor=False)
-st.caption(f"Category: {category_filter} · Structured category labels only · strategy scope remains BNB-only")
+st.caption(f"Category: {category_filter} · Predict.fun only · all explicitly structured assets")
 
 if summary.get("error"):
     st.error(str(summary["error"]), icon=":material/wifi_off:")
 
 if search:
     listed_count = int(search.get("markets_listed", 0) or 0)
-    eligible_count = int(search.get("eligible_bnb_markets", 0) or 0)
+    eligible_count = int(search.get("eligible_markets", 0) or 0)
     if listed_count > 0 and eligible_count == 0:
         counts = search.get("structured_underlying_counts", {})
         if isinstance(counts, dict) and counts:
@@ -40,19 +40,19 @@ if search:
         else:
             breakdown = "no structured asset symbols were recognized"
         st.warning(
-            f"Received {listed_count} market listings, but none matched the BNB-only filter, "
+            f"Received {listed_count} market listings, but none had eligible structured asset metadata, "
             f"so no orderbooks were requested. Structured asset metadata: {breakdown}. "
-            "Titles are intentionally not used to guess the asset. If BNB markets are expected, "
-            "this metadata summary helps identify an API-schema mismatch.",
+            "Titles are intentionally not used to guess the asset. This summary helps identify "
+            "an API-schema mismatch.",
             icon=":material/troubleshoot:",
         )
     a, b, c, d = st.columns(4)
     a.metric("Markets listed", search.get("markets_listed", 0))
-    b.metric("Eligible BNB", search.get("eligible_bnb_markets", 0))
+    b.metric("Eligible markets", search.get("eligible_markets", 0))
     c.metric("Books scanned", search.get("markets_scanned", 0))
     d.metric("Next rotation", search.get("next_scan_offset", 0))
-    total = max(1.0, float_or_zero(search.get("eligible_bnb_markets")))
-    st.progress(min(1.0, float_or_zero(search.get("markets_scanned")) / total), text="This cycle’s book coverage (rotation across eligible BNB markets)")
+    total = max(1.0, float_or_zero(search.get("eligible_markets")))
+    st.progress(min(1.0, float_or_zero(search.get("markets_scanned")) / total), text="This cycle’s book coverage (rotation across eligible markets)")
     st.caption(
         f"Discovery {float_or_zero(search.get('discovery_elapsed_ms')):.0f} ms · "
         f"orderbook fetch + parse {float_or_zero(search.get('orderbooks_elapsed_ms')):.0f} ms · "
@@ -84,9 +84,9 @@ with universe_tab:
             width="stretch", hide_index=True,
         )
     elif category_filter == "Sports":
-        st.info("No sports markets are available in this BNB-only scanner. The category filter is shown for navigation, but the locked engine will not scan non-BNB markets.", icon=":material/sports:")
+        st.info("This market scanner requires a structured underlying asset. Sports/event contracts without one are excluded; titles are never used to infer assets.", icon=":material/sports:")
     else:
-        st.info("No BNB markets in this snapshot. Live discovery requires structured BNB metadata; titles are intentionally not used as a fallback.", icon=":material/search_off:")
+        st.info("No markets with explicitly structured asset metadata are available in this snapshot. Titles are intentionally not used as a fallback.", icon=":material/search_off:")
 
 with heartbeat_tab:
     st.subheader("Current market prices")
