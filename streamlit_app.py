@@ -85,6 +85,27 @@ def _get_live_feed(api_key: str, rest_url: str) -> MarketHunterFeed:
     return feed
 
 
+def _go_live() -> None:
+    """Switch networks only after an explicit user action."""
+    st.session_state["data_source"] = "Live read-only"
+    st.session_state["network"] = "Mainnet"
+
+
+def _key_hint(summary: dict[str, Any], network: str, has_key: bool) -> str:
+    """Return a plain-language next step without exposing credential material."""
+    error = str(summary.get("error", ""))
+    if "requires " in error and "no request was made" in error:
+        return "Mainnet needs a read-only API key. Enter it in the sidebar field, then press Enter to apply it."
+    if any(code.casefold() in error.casefold() for code in ("401", "403", "Unauthorized", "Forbidden")):
+        return (
+            "The API rejected the request. Check that the key is active and that the selected network "
+            "matches the network where the key was issued."
+        )
+    if network == "Testnet" and has_key:
+        return "A key is set. Check that the selected network matches the network where the key was issued."
+    return ""
+
+
 if _auth_configured() and not _is_logged_in():
     st.title("Northline Market Hunter")
     st.info("Sign in with the configured identity provider to continue.", icon=":material/lock:")
@@ -94,11 +115,14 @@ if _auth_configured() and not _is_logged_in():
 
 with st.sidebar:
     st.header("Market Hunter")
-    mode = st.radio("Data source", ["Replay", "Live read-only"], index=0)
-    network = st.radio("Predict.fun network", ["Mainnet", "Testnet"], index=1)
+    configured_key = _configured_secret_api_key()
+    # Keep all automatic startup behavior offline, even when a deployment key exists.
+    st.session_state.setdefault("data_source", "Replay")
+    st.session_state.setdefault("network", "Testnet")
+    mode = st.radio("Data source", ["Replay", "Live read-only"], key="data_source")
+    network = st.radio("Predict.fun network", ["Mainnet", "Testnet"], key="network")
     rest_url = TESTNET_REST_URL if network == "Testnet" else DEFAULT_REST_URL
     st.caption(f"REST endpoint: `{rest_url}`")
-    configured_key = _configured_secret_api_key()
     if "session_read_only_key_input" not in st.session_state:
         st.session_state["session_read_only_key_input"] = sanitize_api_key(
             st.session_state.get("session_read_only_key", "")
@@ -114,6 +138,14 @@ with st.sidebar:
     ))
     st.session_state["session_read_only_key"] = session_key
     api_key = session_key or configured_key
+    if api_key:
+        origin = "session" if session_key else "deployment"
+        st.caption(f"Read-only key set ({origin}). Press Enter after pasting to apply it.")
+    else:
+        st.caption("No key set. Mainnet requires a read-only key; Testnet may allow public read-only access.")
+    if api_key and mode == "Replay":
+        st.info("A key is set, but Replay is selected, so no live data is fetched.", icon=":material/info:")
+        st.button("Switch to live Mainnet", on_click=_go_live, type="primary")
     if configured_key:
         st.caption("A session key overrides the configured key; clearing it returns to the configured key.")
     if st.button("Refresh snapshot", icon=":material/refresh:"):
@@ -148,7 +180,10 @@ else:
 st.session_state["northline_snapshot"] = snapshot
 summary = snapshot.get("summary", {}) if isinstance(snapshot, dict) else {}
 if isinstance(summary, dict) and summary.get("error"):
-    st.warning(summary["error"], icon=":material/wifi_off:")
+    st.warning(summary["error"], icon=":material:wifi_off:")
+    hint = _key_hint(summary, network, bool(api_key))
+    if hint:
+        st.info(hint, icon=":material/key:")
 
 pages = [
     st.Page("app_pages/overview.py", title="Overview", icon=":material/dashboard:"),
