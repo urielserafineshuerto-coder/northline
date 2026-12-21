@@ -1,9 +1,6 @@
 # Secrets (NEVER commit!)
 .streamlit/secrets.toml
 
-# Rust build output
-/target/
-
 # Virtual environments & caches
 .venv/
 venv/

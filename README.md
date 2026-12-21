@@ -42,17 +42,6 @@ streamlit run streamlit_app.py --server.address=127.0.0.1 --server.port=8501
 
 The dashboard starts in offline Replay mode. To fetch live data, explicitly select **Live read-only**. Mainnet REST reads require `PREDICT_FUN_API_KEY` from an environment variable or deployment secret. Testnet REST may be keyless. The key is read-only and is never signing or order-placement authorization.
 
-## Rust scanner core
-
-A dependency-free Rust implementation of the offline market-quality core lives in `rust/northline/`. It uses checked fixed-point arithmetic, requires explicit active/open metadata and structured asset identity, validates complete books, rejects stale/crossed/malformed data, ranks by the same spread/depth/freshness score, and reports per-component scores, criteria failures, alerts, and scan-coverage diagnostics.
-
-```bash
-cargo test --workspace
-cargo run -p northline-rs -- demo
-```
-
-The Rust crate currently accepts typed market and book snapshots through its library API and ships with a deterministic in-memory demo. It intentionally has **no HTTP, signing, wallet, order, or funds-movement implementation**. The Python adapter and Streamlit dashboard remain the integrated app; Rust is an independently testable scanner core until a safe, verified adapter/bridge is designed. No Rust command makes network requests.
-
 ## Architecture
 
 - `northline/adapters/predict_fun.py` — read-only Predict.fun REST adapter, cursor pagination, batch orderbooks, request pacing, and worker-safe sessions.
