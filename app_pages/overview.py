@@ -15,7 +15,6 @@ signals = [item for item in snapshot.get("signals", []) if isinstance(item, dict
 markets = [item for item in snapshot.get("markets", []) if isinstance(item, dict)]
 alerts = [item for item in snapshot.get("alerts", []) if isinstance(item, dict)]
 
-st.title("Market Hunter Overview", anchor=False)
 st.caption("Non-directional market-quality ranking based on visible spread, two-sided depth, and book freshness.")
 
 high_quality = sum(signal.get("quality_tier") == "high_quality" for signal in signals)
@@ -68,6 +67,24 @@ with right:
     st.metric("Watch tier", watch)
     st.metric("Integrity / data alerts", len(alerts))
     st.caption(f"Source: {summary.get('feed_status', 'Replay')} · Updated: {summary.get('fetched_at_utc', '—')}")
+
+with st.expander(f"Data-quality alerts ({len(alerts)})", expanded=False):
+    if alerts:
+        st.dataframe(
+            [
+                {
+                    "Market ID": alert.get("market_id", "—"),
+                    "Kind": alert.get("kind", "—"),
+                    "Detail": alert.get("detail", "—"),
+                }
+                for alert in alerts
+            ],
+            width="stretch",
+            hide_index=True,
+        )
+        st.caption("Stale, crossed, malformed, and missing books are excluded from scoring and listed here.")
+    else:
+        st.caption("No integrity alerts in this snapshot.")
 
 if summary.get("mode") == "Live Read-Only":
     st.subheader("Read-only feed health")

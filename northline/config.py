@@ -14,6 +14,9 @@ except ModuleNotFoundError:  # pragma: no cover - Python < 3.11
     import tomli as tomllib  # type: ignore[no-redef]
 
 
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+
 class SafetyViolationError(ValueError):
     """Raised when configuration steps outside the hunter's safe scope."""
 
@@ -103,9 +106,17 @@ def _dec(value: Any, default: str) -> Decimal:
 
 def load_settings(path: str | Path | None = None) -> Settings:
     """Load the scanner's bounded data and quality settings from TOML."""
-    candidate = Path(path) if path else Path("config.default.toml")
-    if not candidate.exists():
-        return Settings()
+    if path:
+        candidate = Path(path)
+        if not candidate.is_file():
+            raise FileNotFoundError(f"Config file not found: {candidate}")
+    else:
+        # Prefer the working directory, then the repository root, so the dashboard
+        # reads the same defaults wherever it is launched from.
+        candidates = (Path("config.default.toml"), _PROJECT_ROOT / "config.default.toml")
+        candidate = next((item for item in candidates if item.is_file()), None)
+        if candidate is None:
+            return Settings()
     with candidate.open("rb") as stream:
         raw = tomllib.load(stream)
     safety = raw.get("safety", {})

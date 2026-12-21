@@ -397,3 +397,30 @@ def test_live_hunter_snapshot_contains_only_market_quality_signals():
     assert "opportunities" not in snapshot
     assert "trades" not in snapshot
     assert fake.book_calls == [1, 2]
+
+
+def test_exact_fit_directory_is_not_reported_as_truncated():
+    from northline.adapters.predict_fun import PredictFunReadOnlyAdapter
+
+    adapter = PredictFunReadOnlyAdapter()
+    pages = {
+        None: ([{"id": i} for i in range(1, 101)], "c1"),
+        "c1": ([{"id": i} for i in range(101, 201)], None),
+    }
+    adapter._list_market_page = lambda limit, cursor=None, status="OPEN": pages[cursor]
+    rows = adapter.list_all_markets(max_markets=200, page_size=100)
+    assert len(rows) == 200
+    assert adapter.market_cache_truncated is False
+
+
+def test_directory_with_more_pages_than_limit_is_truncated():
+    from northline.adapters.predict_fun import PredictFunReadOnlyAdapter
+
+    adapter = PredictFunReadOnlyAdapter()
+    pages = {
+        None: ([{"id": i} for i in range(1, 101)], "c1"),
+        "c1": ([{"id": i} for i in range(101, 201)], "c2"),
+    }
+    adapter._list_market_page = lambda limit, cursor=None, status="OPEN": pages[cursor]
+    adapter.list_all_markets(max_markets=200, page_size=100)
+    assert adapter.market_cache_truncated is True

@@ -70,7 +70,7 @@ def test_live_feed_cache_expires_and_feed_closes_adapter(monkeypatch):
     assert first is second
     assert len(calls) == 1
 
-    feed._cached_at = 0
+    feed.invalidate()
     feed.get_latest_snapshot()
     assert len(calls) == 2
     adapter = feed._adapter
@@ -150,3 +150,17 @@ def test_closed_feed_rejects_future_snapshot_requests(monkeypatch):
         assert "closed" in str(exc)
     else:
         raise AssertionError("closed feed accepted a refresh")
+
+
+def test_live_feed_advances_rotating_scan_offset(monkeypatch):
+    def snapshot():
+        data = basic_snapshot()
+        data["summary"]["search"] = {"next_scan_offset": 40}
+        return data
+
+    calls = install_fakes(monkeypatch, snapshot)
+    feed = MarketHunterFeed(ttl_s=0)
+    feed.get_latest_snapshot()
+    feed.get_latest_snapshot()
+    assert calls[0]["search_offset"] == 0
+    assert calls[1]["search_offset"] == 40

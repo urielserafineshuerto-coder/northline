@@ -125,3 +125,8 @@ def test_scan_async_does_not_block_the_callers_event_loop():
         return was_pending
 
     assert asyncio.run(run_probe())
+
+
+def test_crossed_book_raises_exactly_one_alert():
+    result = Engine().scan_once({1: _book(bid="0.60", ask="0.55")}, {1: _market()})
+    assert [alert.kind for alert in result.alerts if alert.market_id == 1] == ["crossed"]

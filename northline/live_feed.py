@@ -36,6 +36,7 @@ class MarketHunterFeed:
         self._cached: dict[str, Any] | None = None
         self._cached_at = 0.0
         self._version = 0
+        self._scan_offset = 0
         self._closed = False
         self._price_history: OrderedDict[str, deque[dict[str, Any]]] = OrderedDict()
         self._signal_history: dict[str, dict[str, Any]] = {}
@@ -72,6 +73,7 @@ class MarketHunterFeed:
                 api_key=self.api_key,
                 rest_base_url=self.rest_base_url,
                 live_adapter=self._adapter,
+                search_offset=self._scan_offset,
             )
             summary = snapshot.get("summary", {})
             elapsed_ms = (time.perf_counter() - started) * 1000
@@ -86,6 +88,10 @@ class MarketHunterFeed:
                     raise RuntimeError("market hunter feed is closed")
                 self._version += 1
                 summary = snapshot.setdefault("summary", {})
+                search_info = summary.get("search") if isinstance(summary, dict) else None
+                next_offset = search_info.get("next_scan_offset") if isinstance(search_info, dict) else None
+                if type(next_offset) is int and next_offset >= 0:
+                    self._scan_offset = next_offset
                 if isinstance(summary, dict):
                     summary["feed_version"] = self._version
                 fetched_at = summary.get("fetched_at_utc", "") if isinstance(summary, dict) else ""
@@ -186,7 +192,7 @@ class MarketHunterFeed:
         """Force the next read to refresh the snapshot."""
         with self._lock:
             if not self._closed:
-                self._cached_at = 0.0
+                self._cached_at = float("-inf")
 
     def close(self) -> None:
         with self._refresh_lock:

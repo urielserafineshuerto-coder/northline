@@ -124,3 +124,17 @@ def test_quality_criteria_thresholds_must_be_finite_and_positive():
         build_market_quality_signal(
             market(), book(), now_ms=1000, min_balanced_depth_usd=Decimal("0")
         )
+
+
+def test_score_components_sum_to_quality_score():
+    signal = build_market_quality_signal(market(), book(), now_ms=1000)
+    parts = signal.as_dict()["score_components"]
+    total = sum(Decimal(value) for value in parts.values())
+    assert abs(total - signal.quality_score) <= Decimal("0.02")
+
+
+def test_crossed_book_never_meets_quality_criteria():
+    signal = build_market_quality_signal(market(), book(bid="0.60", ask="0.50"), now_ms=1000)
+    assert signal.meets_quality_criteria is False
+    assert "crossed_book" in signal.criteria_failures
+    assert "tight_spread" not in signal.reasons

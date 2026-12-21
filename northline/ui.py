@@ -33,7 +33,8 @@ GLOBAL_CSS = """
   padding: 16px 18px;
   min-height: 110px;
 }
-[data-testid="stMetricLabel"] p { color: var(--nl-muted); font-size: .76rem; letter-spacing: .08em; text-transform: uppercase; }
+[data-testid="stMetricLabel"] p { color: var(--nl-muted); font-size: .82rem; }
+:focus-visible { outline: 2px solid var(--nl-cyan); outline-offset: 2px; }
 [data-testid="stMetricValue"] { color: #effaf8; font-weight: 650; }
 [data-testid="stMetricDelta"] { font-size: .8rem; }
 [data-testid="stVerticalBlockBorderWrapper"] > div { border-color: var(--nl-border); border-radius: 16px; }

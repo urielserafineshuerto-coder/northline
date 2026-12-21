@@ -100,6 +100,9 @@ class Engine:
                 continue
             try:
                 validate_book(book)
+            except (ValueError, ArithmeticError):
+                continue  # already reported once by scan_integrity above
+            try:
                 if book.timestamp_ms <= 0 or abs(now_ms - book.timestamp_ms) > self.max_staleness_ms:
                     continue
                 signals.append(build_market_quality_signal(

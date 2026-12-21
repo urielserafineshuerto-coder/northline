@@ -52,7 +52,11 @@ def _normalize_asset_symbol(value: Any) -> str:
     """Normalize only explicit structured asset/feed symbols; never title text."""
     if not isinstance(value, str) or not value.strip():
         return ""
-    symbol = value.strip().upper().rsplit(":", 1)[-1]
+    symbol = value.strip().upper()
+    if ":" in symbol:
+        head, tail = symbol.rsplit(":", 1)
+        # "BTC/USDT:USDT" keeps its base/quote pair; "VENUE:BTCUSDT" drops the prefix.
+        symbol = head if "/" in head else tail
     for separator in ("/", "-", "_"):
         if separator in symbol:
             return "".join(char for char in symbol.split(separator, 1)[0] if char.isalnum())

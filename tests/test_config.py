@@ -86,3 +86,22 @@ def test_market_and_quality_limits_are_bounded():
         Settings(max_spread=Decimal("NaN"))
     with pytest.raises(SafetyViolationError, match="min_balanced_depth_usd"):
         Settings(min_balanced_depth_usd=Decimal("0"))
+
+
+def test_explicit_missing_config_path_is_an_error(tmp_path):
+    import pytest
+
+    with pytest.raises(FileNotFoundError):
+        load_settings(tmp_path / "typo.toml")
+
+
+def test_default_config_is_found_from_any_working_directory(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert load_settings().market_limit == 10_000
+
+
+def test_perp_style_symbol_resolves_to_base_asset():
+    from northline.canonical import from_market_payload
+
+    assert from_market_payload({"id": 1, "underlying": "BTC/USDT:USDT"}).underlying == "BTC"
+    assert from_market_payload({"id": 1, "underlying": "Binance:BTCUSDT"}).underlying == "BTC"

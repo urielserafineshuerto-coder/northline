@@ -58,7 +58,6 @@ books = snapshot.get("books", {}) if isinstance(snapshot.get("books"), dict) els
 signals = [signal for signal in snapshot.get("signals", []) if isinstance(signal, dict)]
 by_id = {str(signal.get("market_id")): signal for signal in signals}
 
-st.title("Markets", anchor=False)
 st.caption("Inspect current read-only quotes and visible depth. This page does not calculate an order or trade.")
 
 if not markets:

@@ -39,6 +39,9 @@ class MarketQualitySignal:
     reasons: tuple[str, ...]
     meets_quality_criteria: bool
     criteria_failures: tuple[str, ...]
+    spread_points: Decimal = ZERO
+    depth_points: Decimal = ZERO
+    freshness_points: Decimal = ZERO
 
     def as_dict(self) -> dict[str, Any]:
         def value(item: Decimal | None) -> str | None:
@@ -64,6 +67,11 @@ class MarketQualitySignal:
             "reasons": list(self.reasons),
             "meets_quality_criteria": self.meets_quality_criteria,
             "criteria_failures": list(self.criteria_failures),
+            "score_components": {
+                "spread_points": str(self.spread_points.quantize(Decimal("0.01"))),
+                "depth_points": str(self.depth_points.quantize(Decimal("0.01"))),
+                "freshness_points": str(self.freshness_points.quantize(Decimal("0.01"))),
+            },
             "directional_recommendation": None,
         }
 
@@ -151,7 +159,7 @@ def build_market_quality_signal(
     reasons: list[str] = []
     if spread is None:
         reasons.append("two_sided_quote_missing")
-    elif spread <= target_spread / Decimal("4"):
+    elif spread >= ZERO and spread <= target_spread / Decimal("4"):
         reasons.append("tight_spread")
     if balanced_depth >= target_depth_usd:
         reasons.append("two_sided_depth_present")
@@ -167,6 +175,8 @@ def build_market_quality_signal(
     criteria_failures: list[str] = []
     if spread is None:
         criteria_failures.append("missing_two_sided_quote")
+    elif spread < ZERO:
+        criteria_failures.append("crossed_book")
     elif spread > spread_limit:
         criteria_failures.append("spread_above_maximum")
     if balanced_depth < depth_floor:
@@ -194,4 +204,7 @@ def build_market_quality_signal(
         reasons=tuple(reasons),
         meets_quality_criteria=not criteria_failures,
         criteria_failures=tuple(criteria_failures),
+        spread_points=spread_score,
+        depth_points=depth_score,
+        freshness_points=freshness_score,
     )

@@ -128,6 +128,11 @@ class PredictFunReadOnlyAdapter(VenueAdapter):
         self.retry_count = 0
         self.last_latency_ms = 0.0
 
+    @property
+    def market_cache_truncated(self) -> bool:
+        """True when the last directory crawl stopped at the cap with more markets available."""
+        return self._market_cache_truncated
+
     def _headers(self) -> dict[str, str]:
         headers = {"Accept": "application/json"}
         if self.api_key:
@@ -298,12 +303,13 @@ class PredictFunReadOnlyAdapter(VenueAdapter):
         seen_ids: set[str] = set()
         seen_cursors: set[str] = set()
         cursor: str | None = None
+        more_available = False
         self._market_cache_truncated = False
         while len(rows) < max_markets:
             limit = min(page_size, max_markets - len(rows), MAX_MARKET_PAGE_SIZE)
             page, next_cursor = self._list_market_page(limit, cursor, status="OPEN")
             added = 0
-            for row in page:
+            for position, row in enumerate(page):
                 market_id = str(row.get("id", row.get("marketId", "")))
                 if not market_id:
                     raise ValueError("Predict.fun market page contains a row without an ID")
@@ -312,6 +318,8 @@ class PredictFunReadOnlyAdapter(VenueAdapter):
                     rows.append(row)
                     added += 1
                     if len(rows) >= max_markets:
+                        # Rows left unread on this page also mean more markets exist.
+                        more_available = position + 1 < len(page)
                         break
             if page and added == 0 and next_cursor:
                 raise RuntimeError("Predict.fun market pagination returned no new market IDs")
@@ -321,8 +329,9 @@ class PredictFunReadOnlyAdapter(VenueAdapter):
                 raise RuntimeError("Predict.fun market pagination returned a repeated cursor")
             seen_cursors.add(next_cursor)
             cursor = next_cursor
-        if len(rows) >= max_markets and cursor:
-            self._market_cache_truncated = True
+            more_available = more_available or len(rows) >= max_markets
+        # Only the final page's cursor says whether the venue has more markets.
+        self._market_cache_truncated = more_available
 
         self._market_cache = rows
         self._market_cache_signature = (max_markets, page_size)
